@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SKU PRIM | Dashboard</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body class="app-page">
+    <div class="app-shell" data-view="catalog">
+      <aside class="sidebar">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true"><span>SKU</span><strong>PRIM</strong></div>
+          <div>
+            <div class="brand-name">SKU PRIM</div>
+            <div class="brand-subtitle">Каталог під контролем</div>
+          </div>
+        </div>
+
+        <nav class="main-nav" aria-label="Навігація">
+          <button class="nav-item active" data-section="catalog">Товари</button>
+          <button class="nav-item" data-section="import">Імпорт · Google Sheets</button>
+          <button class="nav-item" data-section="export">Експорт · маркетплейси</button>
+        </nav>
+
+        <div class="sidebar-panel">
+          <div class="panel-kicker">Стан каталогу</div>
+          <div class="live-row">
+            <span class="live-dot"></span>
+            <span id="engine-status-inline">Система активна</span>
+          </div>
+          <div class="mini-metric">
+            <strong id="review-status">0</strong>
+            <span>потребують уваги</span>
+          </div>
+          <div class="mini-metric">
+            <strong id="approved-status">0</strong>
+            <span>готові до експорту</span>
+          </div>
+        </div>
+
+        <div class="sidebar-tagline">Керуй асортиментом.<br />Зростай системно.</div>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">РОБОЧИЙ ПРОСТІР / КАТАЛОГ</p>
+            <h1 id="pageTitle">Товари</h1>
+            <p class="topbar-subtitle" id="pageSubtitle">Каталог товарів</p>
+          </div>
+
+          <div class="topbar-actions">
+            <button class="ghost-button" id="newTaskBtn">Завантажити файл</button>
+            <button class="primary-button" id="exportExcelBtnSecondary">Експорт Excel</button>
+          </div>
+        </header>
+
+        <section id="overview" class="stats-grid" data-page="catalog">
+          <article class="metric-card accent">
+            <div class="metric-label">У каталозі</div>
+            <div class="metric-value" id="total-count">0</div>
+            <div class="metric-meta">Усі завантажені позиції</div>
+          </article>
+          <article class="metric-card">
+            <div class="metric-label">З фотографіями</div>
+            <div class="metric-value" id="photo-count">0</div>
+            <div class="metric-meta">Фото товару додані</div>
+          </article>
+          <article class="metric-card success">
+            <div class="metric-label">Готові до експорту</div>
+            <div class="metric-value" id="ready-count">0</div>
+            <div class="metric-meta">Підтверджені позиції</div>
+          </article>
+          <article class="metric-card warning">
+            <div class="metric-label">Потребують уваги</div>
+            <div class="metric-value" id="review-count">0</div>
+            <div class="metric-meta">Імпортовані та не перевірені</div>
+          </article>
+        </section>
+
+        <section id="import" class="content-grid" data-page="import">
+          <div class="panel upload-panel">
+            <div class="panel-header">
+              <div>
+                <p class="panel-kicker">ДОДАТИ ДО КАТАЛОГУ</p>
+                <h2>Імпорт товарів</h2>
+              </div>
+              <div class="chip ok" id="engine-status">Готово до імпорту</div>
+            </div>
+
+            <div id="dropZone" class="drop-zone" tabindex="0" aria-label="Вибрати файл товарів">
+              <div class="drop-icon">⇪</div>
+              <p>Перетягніть файл сюди</p>
+              <span>XLSX або CSV · натисніть, щоб вибрати</span>
+            </div>
+            <input id="fileInput" type="file" accept=".xlsx,.csv" hidden />
+            <div class="file-row">
+              <span id="selectedFile">Файл не вибрано</span>
+              <button class="primary-button" id="uploadBtn">Імпортувати</button>
+            </div>
+          </div>
+
+          <div class="panel import-notes">
+            <p class="panel-kicker">ПЕРЕД ІМПОРТОМ</p>
+            <h2>Підготуйте таблицю</h2>
+            <p>Додайте артикул, назву, ціну та залишок. Після імпорту перевірте позиції в каталозі.</p>
+            <div class="format-list"><span>.XLSX</span><span>.CSV</span><span>UTF-8</span></div>
+            <a class="template-download" href="/api/templates/products.xlsx">Завантажити Excel-шаблон</a>
+            <div class="import-result" id="importResult" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section id="google-sheets" class="panel google-sheets-panel" data-page="import">
+          <div class="sheets-heading">
+            <div>
+              <p class="panel-kicker">СИНХРОНІЗАЦІЯ ДАНИХ</p>
+              <h2>Google Sheets</h2>
+              <p>Імпортуйте рядки в каталог або вивантажте каталог в аркуш.</p>
+            </div>
+            <span id="googleSheetsStatus" class="connection-status" role="status">Перевірка доступу…</span>
+          </div>
+          <form id="googleSheetsForm" class="sheets-form">
+            <label class="sheets-url-field" for="spreadsheetUrl">
+              <span>Посилання на таблицю</span>
+              <input id="spreadsheetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/..." required />
+            </label>
+            <label class="sheets-tab-field" for="worksheetName">
+              <span>Аркуш</span>
+              <input id="worksheetName" type="text" value="Products" maxlength="100" required />
+            </label>
+            <div class="sheets-actions">
+              <button class="ghost-button" id="googleSheetsImportBtn" type="button">Імпортувати з Google</button>
+              <button class="primary-button" id="googleSheetsExportBtn" type="button">Експортувати в Google</button>
+            </div>
+          </form>
+          <details class="sheets-setup">
+            <summary>Як надати доступ</summary>
+            <ol>
+              <li>У Google Cloud увімкніть Google Sheets API та створіть Service Account JSON key.</li>
+              <li>У <code>.env</code> задайте <code>GOOGLE_APPLICATION_CREDENTIALS</code> шляхом до цього JSON-файла.</li>
+              <li>Поділіться таблицею з email Service Account із JSON-файла, надавши роль редактора для запису.</li>
+            </ol>
+          </details>
+          <p id="googleSheetsResult" class="sheets-result" aria-live="polite"></p>
+        </section>
+
+        <section id="marketplaces" class="marketplaces-section" data-page="export">
+          <div class="marketplaces-heading">
+            <div>
+              <p class="panel-kicker">ВИВАНТАЖЕННЯ</p>
+              <h2>Формат файлу</h2>
+            </div>
+            <span class="marketplace-count"><strong>2</strong> доступні дії</span>
+          </div>
+
+          <div class="export-destinations">
+            <div class="export-destination">
+              <div class="export-destination-name"><span class="marketplace-mark mark-sheet">XLS</span><span><strong>Excel</strong><small>Весь каталог · XLSX</small></span></div>
+              <button class="primary-button" type="button" data-marketplace-export="excel">Завантажити файл</button>
+            </div>
+            <div class="export-destination">
+              <div class="export-destination-name"><span class="marketplace-mark mark-rozetka">R</span><span><strong>Rozetka</strong><small>Підтверджені товари · шаблон XLSX</small></span></div>
+              <button class="ghost-button" type="button" data-marketplace-export="rozetka">Підготувати файл</button>
+            </div>
+          </div>
+
+          <details class="pending-marketplaces">
+            <summary>Ще 11 майданчиків <span>поки не підключені</span></summary>
+            <div class="pending-marketplace-list">
+              <button type="button" data-marketplace-open="prom">Prom <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="kasta">Kasta <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="joom">Joom <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="epicenter">Епіцентр <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="epicenter-ua">Епіцентр UA <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="allo">ALLO <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="eva">EVA <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="fua">F.ua <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="hotline">Hotline <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="rozetka-ua">Rozetka UA <span>Не підключено</span></button>
+              <button type="button" data-marketplace-open="monomarket">Monomarket <span>Не підключено</span></button>
+            </div>
+          </details>
+
+          <div id="marketplaceDetail" class="marketplace-detail" hidden>
+            <div>
+              <p class="panel-kicker">СТАН ПІДКЛЮЧЕННЯ</p>
+              <h3 id="marketplaceDetailTitle">Маркетплейс</h3>
+              <p id="marketplaceDetailMessage"></p>
+            </div>
+          </div>
+        </section>
+
+        <section id="catalog" class="panel table-panel" data-page="catalog">
+          <div class="panel-header">
+            <div>
+                <p class="panel-kicker">АСОРТИМЕНТ</p>
+                <h2>Каталог товарів</h2>
+            </div>
+              <div id="export" class="table-actions">
+                <button class="ghost-button" id="exportExcelBtn">XLSX</button>
+                <button class="primary-button" id="exportCsvBtn">Експорт Excel</button>
+              </div>
+          </div>
+
+          <div class="catalog-toolbar">
+            <label class="search-field" for="productSearch"><span aria-hidden="true">⌕</span><input id="productSearch" type="search" placeholder="Пошук за назвою, артикулом або брендом" /></label>
+            <select id="statusFilter" aria-label="Фільтр за статусом">
+              <option value="">Усі статуси</option>
+              <option value="IMPORTED">Імпортовано</option>
+              <option value="READY_FOR_REVIEW">На перевірці</option>
+              <option value="APPROVED">Підтверджено</option>
+              <option value="EXPORT_READY">Готово до експорту</option>
+              <option value="EXPORTED">Експортовано</option>
+              <option value="ERROR">Помилка</option>
+            </select>
+            <select id="categoryFilter" aria-label="Фільтр за категорією">
+              <option value="">Усі категорії</option>
+            </select>
+            <span id="visibleCount" class="visible-count">0 позицій</span>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Товар</th>
+                  <th>Offer ID</th>
+                  <th>Категорія</th>
+                  <th>Залишок</th>
+                  <th>Ціна</th>
+                  <th>Статус</th>
+                </tr>
+              </thead>
+              <tbody id="productsTableBody"></tbody>
+            </table>
+            <div id="emptyCatalog" class="empty-state" hidden>
+              <strong>Поки що тут порожньо</strong>
+              <span>Додайте свій Excel/CSV-файл або почніть із готового шаблону.</span>
+              <div class="empty-actions">
+                <button id="emptyImportBtn" class="primary-button" type="button">Вибрати файл</button>
+                <a class="ghost-button" href="/api/templates/products.xlsx">Завантажити шаблон</a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <details id="learning" class="export-learning" data-page="export">
+          <summary>Довідка продавця <span>відео та матеріали</span></summary>
+          <div class="export-help-links">
+            <a href="https://www.youtube.com/results?search_query=як+підготувати+товарний+каталог+для+маркетплейсу" target="_blank" rel="noreferrer">Підготовка товарного каталогу ↗</a>
+            <a href="https://www.youtube.com/results?search_query=як+працювати+з+кабінетом+продавця+Rozetka" target="_blank" rel="noreferrer">Кабінет продавця Rozetka ↗</a>
+          </div>
+        </details>
+      </main>
+
+      <aside id="settings" class="right-rail" data-page="catalog">
+        <div class="panel rail-panel">
+          <div class="panel-header tight">
+            <div>
+              <p class="panel-kicker">РОБОЧИЙ СТАН</p>
+              <h2>Огляд каталогу</h2>
+            </div>
+          </div>
+
+          <div class="status-stack">
+            <div class="status-item">
+              <span class="status-icon success">✓</span>
+              <div>
+                <strong>Незаповнені дані</strong>
+                <small id="missing-count">0 товарів</small>
+              </div>
+            </div>
+            <div class="status-item">
+              <span class="status-icon warning">!</span>
+              <div>
+                <strong>Проблемні позиції</strong>
+                <small id="error-count">0 помилок</small>
+              </div>
+            </div>
+            <div class="status-item">
+              <span class="status-icon neutral">↗</span>
+              <div>
+                <strong>Експорт готовий</strong>
+                <small>Excel: каталог · Rozetka: підтверджені</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel rail-panel">
+          <div class="panel-header tight">
+            <div>
+              <p class="panel-kicker">АКТИВНІСТЬ</p>
+              <h2>Журнал імпорту</h2>
+            </div>
+          </div>
+          <div id="aiLog" class="ai-log" aria-live="polite"><div class="log-empty">Події з'являться тут після імпорту.</div></div>
+        </div>
+      </aside>
+    </div>
+
+    <div id="productModal" class="modal" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <div>
+            <p class="panel-kicker">Деталі товару</p>
+            <h3 id="modalTitle">Товар</h3>
+          </div>
+          <div class="modal-header-actions">
+            <button type="button" id="approveProductBtn" class="primary-button">Підтвердити товар</button>
+            <button type="button" id="modalClose" class="close-button" aria-label="Закрити">×</button>
+          </div>
+        </div>
+        <p id="productApprovalStatus" class="product-approval-status" aria-live="polite"></p>
+
+        <div class="modal-content">
+          <div class="product-overview">
+            <div id="productInfo"></div>
+            <div class="image-box">
+              <div id="productImageStatus">Фото не завантажено</div>
+              <button class="ghost-button" id="chooseProductImage" type="button">Завантажити фото</button>
+              <input id="productImageInput" type="file" hidden />
+            </div>
+          </div>
+
+          <div class="table-wrapper compact">
+            <table id="attributesTable">
+              <thead>
+                <tr>
+                  <th>Атрибут</th>
+                  <th>Оригінал</th>
+                  <th>AI-висновок</th>
+                  <th>Джерело</th>
+                  <th>Довіра</th>
+                  <th>Дія</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="floating-chat" aria-label="AI assistant">
+      <div class="bubble-icon">✦</div>
+      <div class="bubble-dot"></div>
+    </div>
+
+    <div id="noticeStack" class="notice-stack" aria-live="polite" aria-relevant="additions text"></div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

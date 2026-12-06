@@ -1,0 +1,49 @@
+{
+  "date": "2026-11-09",
+  "timezone": "Europe/Kiev",
+  "scope": "Local runtime restart and verification of completed stock-sync stage",
+  "checks": {
+    "/api/health": 200,
+    "/api/ready": 200,
+    "source_build_served_equal": true,
+    "stock_sync_routes": [
+      "/api/v1/workspaces/{workspace_id}/inventory/stock-sync",
+      "/api/v1/workspaces/{workspace_id}/inventory/stock-sync/{target_id}/retry",
+      "/api/v1/workspaces/{workspace_id}/inventory/variants/{variant_id}/stock-sync/prom"
+    ],
+    "unauthenticated_stock_sync_status": 401,
+    "database_revision": "20261108_11",
+    "enabled_stock_sync_targets": 0,
+    "html_sha256": "420101042a98a81832e4cb5e29907cefcd5446695c362458ab1f85fdc0032342",
+    "test_postgres_cleanly_stopped": true,
+    "junit_reports_valid": true
+  },
+  "previous_test_reports": {
+    "stock-sync-full-sqlite": {
+      "tests": 469,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 1
+    },
+    "stock-sync-full-postgres": {
+      "tests": 469,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    },
+    "stock-sync-final-focused-sqlite": {
+      "tests": 77,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    },
+    "stock-sync-final-focused-postgres": {
+      "tests": 27,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    }
+  },
+  "full_verification": "stock-sync-verification-2026-11-08.json",
+  "real_marketplace_writes_performed": false
+}

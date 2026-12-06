@@ -1,0 +1,111 @@
+{
+  "date": "2026-11-08",
+  "timezone": "Europe/Kiev",
+  "scope": "Prom stock-sync outbox and inventory-backed hourly XML; Google registration scheduled",
+  "roadmap": {
+    "done": 3,
+    "partial": 20,
+    "not_started": 11
+  },
+  "original_requirements": 34,
+  "google_registration": {
+    "id": "AUTH-G01",
+    "status": "planned",
+    "spec": "google-registration.md"
+  },
+  "backend": {
+    "full_sqlite": {
+      "passed": 462,
+      "skipped": 1,
+      "subtests_passed": 6,
+      "junit": {
+        "tests": 469,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 1
+      }
+    },
+    "full_postgres": {
+      "passed": 463,
+      "skipped": 0,
+      "subtests_passed": 6,
+      "junit": {
+        "tests": 469,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    },
+    "final_focused_sqlite": {
+      "passed": 77,
+      "junit": {
+        "tests": 77,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    },
+    "final_focused_postgres": {
+      "passed": 27,
+      "junit": {
+        "tests": 27,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    },
+    "verification_order": "Full suites during integration; final focused suites cover the last Boss-membership guard and its additional revocation case."
+  },
+  "frontend": {
+    "browser_suites": {
+      "enterprise-ui": {
+        "passed": 10,
+        "duration_ms": 20908.793999999998
+      },
+      "inventory-ui": {
+        "passed": 5,
+        "duration_ms": 20933.995000000003
+      }
+    },
+    "total_passed": 15,
+    "single_file_build": "passed",
+    "source_build_served_equal": true,
+    "html_sha256": "420101042a98a81832e4cb5e29907cefcd5446695c362458ab1f85fdc0032342"
+  },
+  "working_database": {
+    "revision": "20261108_11",
+    "backup_created": true,
+    "catalog_inventory_counts_and_hashes_preserved": true,
+    "enabled_stock_sync_targets_after_migration": 0
+  },
+  "verified_behaviors": [
+    "warehouse movement, ledger and coalesced intent share one transaction",
+    "stock updates during GET use the latest version; updates during POST remain queued",
+    "one shared credential gate serializes independent workspaces",
+    "GET transient failures and POST 429 persist bounded retries with cooldowns",
+    "unknown POST and expired send lease never auto-replay",
+    "manual review can resume or disable unknown delivery without a new POST",
+    "token rotation, SKU, Boss membership and lockdown are rechecked",
+    "XML uses active available inventory instead of stale attributes, preserving hourly deadlines",
+    "first enable with zero stock requires separate acknowledgement",
+    "queued UI status is never displayed as Prom confirmation"
+  ],
+  "local_service": {
+    "url": "http://127.0.0.1:8000/#inventory",
+    "health": 200,
+    "ready": 200,
+    "stock_sync_routes_present": true,
+    "unauthenticated_stock_sync_status": 401,
+    "worker_runtime_check": "passed"
+  },
+  "boundaries": {
+    "google_oauth_end_to_end_completed": false,
+    "live_prom_sandbox_tested": false,
+    "real_marketplace_writes_performed": false,
+    "order_ingest_implemented": false,
+    "direct_rozetka_stock_api_implemented": false,
+    "external_0_1_second_sla_proven": false,
+    "production_deployed": false,
+    "github_runner_executed": false
+  }
+}

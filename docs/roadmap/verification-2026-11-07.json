@@ -1,0 +1,57 @@
+{
+  "date": "2026-11-07",
+  "timezone": "Europe/Kiev",
+  "roadmap": {
+    "requirements": 34,
+    "done": 2,
+    "partial": 16,
+    "not_started": 16,
+    "audit": "audit-2026-11-01.md"
+  },
+  "checks_executed_today": {
+    "frontend": {
+      "single_file_build": "passed",
+      "managed_playwright_server_mode": true,
+      "current_ui_e2e_passed": 10,
+      "current_ui_e2e_failed": 0,
+      "duration_seconds": 18.7,
+      "database": "isolated temporary SQLite; working catalog unchanged by E2E",
+      "source_build_served_html_equal": true,
+      "sha256": "759244c4004788fbe236ce560338ea5c97031a94a32e56148f03ede21ff9800c"
+    },
+    "security": {
+      "scanner": "pip-audit",
+      "scope": ".venv-server/Lib/site-packages",
+      "known_advisory_records": 0,
+      "ignored_advisories": []
+    },
+    "pip_check": "passed",
+    "worker_configuration_and_database_check": "passed",
+    "local_service": {
+      "url": "http://127.0.0.1:8000/",
+      "root": 200,
+      "health": 200,
+      "ready": 200,
+      "login": 200,
+      "register": 200,
+      "preflight_route_present": true,
+      "version_review_route_present": true
+    }
+  },
+  "previous_full_suite_results": {
+    "date": "2026-11-01",
+    "record": "verification-2026-11-01.json",
+    "sqlite_passed": 406,
+    "postgres_passed": 407,
+    "helper_unit_tests_passed": 75,
+    "rerun_today": false
+  },
+  "boundaries": {
+    "github_runner_executed": false,
+    "linux_docker_images_built_locally": false,
+    "live_marketplace_writes_tested": false,
+    "real_payments_performed": false,
+    "production_deployed": false,
+    "inventory_orders_and_logistics_implemented": false
+  }
+}

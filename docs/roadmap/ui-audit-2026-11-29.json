@@ -1,0 +1,939 @@
+{
+  "report_date": "2026-11-29",
+  "execution_dates": [
+    "2026-11-22",
+    "2026-11-29"
+  ],
+  "base_url": "http://127.0.0.1:8000",
+  "browser": "Microsoft Edge via Playwright",
+  "database_actually_tested": "SQLite",
+  "viewports": [
+    {
+      "width": 1440,
+      "height": 1050
+    },
+    {
+      "width": 390,
+      "height": 844
+    }
+  ],
+  "private_retest_2026_11_29": "blocked_by_AUTH-01",
+  "runtime_server": "Started uvicorn app.main:app on 127.0.0.1:8000; landing HTTP 200, password/guest auth HTTP 500",
+  "build": {
+    "audit_date": "2026-11-29",
+    "served_sha256": "0204f0a9c9d804c3ef314c45d05cfa305ae7e6753c3dce354a609127f288ddf4",
+    "source_sha256": "0204f0a9c9d804c3ef314c45d05cfa305ae7e6753c3dce354a609127f288ddf4"
+  },
+  "measurements": {
+    "raw_step_records": 330,
+    "state_snapshots": 125,
+    "observed_page_errors": 0,
+    "coverage_rows": 96,
+    "findings": 10,
+    "counts_are_not_unique_buttons_or_pass_rate": true
+  },
+  "schema_diagnostic": {
+    "alembic_current": "20261126_13",
+    "alembic_head": "20261126_13",
+    "script_location": "migrations",
+    "auth_migration_path": "alembic/versions/20261127_02_auth_enhancements.py",
+    "missing_user_columns": [
+      "apple_sub",
+      "email_verified",
+      "email_verified_at",
+      "failed_login_attempts",
+      "last_password_change",
+      "locked_until",
+      "password_strength"
+    ]
+  },
+  "findings": [
+    {
+      "id": "AUTH-01",
+      "section": "Вхід / реєстрація",
+      "control": "«Увійти», «Зареєструватися», «Пробний вхід»",
+      "problem": "Усі три запити повертають 500. Немає нових колонок моделі користувача в БД. Приватний застосунок недоступний після виходу або закінчення сесії.",
+      "priority": "P0",
+      "last_reproduction": "**29.11** · [вхід](ui-audit-2026-11-29/2026-11-29-login-failed.png), [реєстрація](ui-audit-2026-11-29/2026-11-29-register-failed.png), [пробний вхід](ui-audit-2026-11-29/2026-11-29-guest-failed.png)"
+    },
+    {
+      "id": "CRM-01",
+      "section": "Замовлення",
+      "control": "Фільтр «Статус»",
+      "problem": "Вибір `confirmed` після перемальовування скидається до «Всі статуси».",
+      "priority": "P1",
+      "last_reproduction": "22.11 · [скриншот](ui-audit-2026-11-29/defect-orders-status.png)"
+    },
+    {
+      "id": "CRM-02",
+      "section": "Замовлення",
+      "control": "Фільтр «Канал»",
+      "problem": "Вибір `shopify` скидається до «Всі канали»; канал не додається в запит списку.",
+      "priority": "P1",
+      "last_reproduction": "22.11 · [скриншот](ui-audit-2026-11-29/defect-orders-channel.png)"
+    },
+    {
+      "id": "CRM-03",
+      "section": "Замовлення",
+      "control": "Пошук ТТН / телефону / номера",
+      "problem": "Введений `QA-SEARCH` зникає після затримки пошуку; поле повертається до порожнього значення.",
+      "priority": "P1",
+      "last_reproduction": "22.11 · [скриншот](ui-audit-2026-11-29/defect-orders-search.png)"
+    },
+    {
+      "id": "CRM-04",
+      "section": "Замовлення",
+      "control": "Режим «Пакувальник»",
+      "problem": "Повертається до «Власник / Менеджер», колонка «Сума» залишається. Це перевірка перемикача власника, а не доведений витік даних користувачу з реальною роллю пакувальника.",
+      "priority": "P1",
+      "last_reproduction": "22.11 · [скриншот](ui-audit-2026-11-29/defect-orders-packer.png)"
+    },
+    {
+      "id": "SHEETS-01",
+      "section": "Налаштування → Google Sheets",
+      "control": "«Зберегти» з некоректним ID",
+      "problem": "Значення `not-an-id` спричиняє 500 замість повідомлення валідації поля.",
+      "priority": "P2",
+      "last_reproduction": "22.11 · [скриншот](ui-audit-2026-11-29/sheets-invalid-id.png)"
+    },
+    {
+      "id": "IMPORT-01",
+      "section": "Завершений імпорт",
+      "control": "«Підтвердити імпорт», «Змінити колонки»",
+      "problem": "Залишаються активними після `completed`. Повторне підтвердження та перевірка зміненого зіставлення повертають 409. Захист від повторної обробки спрацьовує, але UI пропонує вже недоступні дії.",
+      "priority": "P2",
+      "last_reproduction": "22.11 · [повтор](ui-audit-2026-11-29/defect-import-confirm-again.png), [колонки](ui-audit-2026-11-29/defect-import-remap-after-done.png)"
+    },
+    {
+      "id": "IMPORT-02",
+      "section": "Каталог після імпорту",
+      "control": "Закриття імпорту / список і лічильник",
+      "problem": "Після успішного додавання 51 товару каталог продовжує показувати попередні 4. Після перезавантаження API та UI показують 55; кнопки сторінок тоді працюють.",
+      "priority": "P2",
+      "last_reproduction": "22.11 · [старий список](ui-audit-2026-11-29/catalog-pagination.png), [після оновлення](ui-audit-2026-11-29/catalog-pagination-refreshed.png)"
+    },
+    {
+      "id": "PROM-01",
+      "section": "Інтеграції → Prom.ua",
+      "control": "«Перевірити зв’язок» з недійсним ключем",
+      "problem": "Помилка авторизації показується англійським технічним текстом із буквальними тегами `<br />`. Потрібне коротке українське пояснення. Успішне підключення хибно не показується.",
+      "priority": "P3",
+      "last_reproduction": "22.11 · [скриншот](ui-audit-2026-11-29/prom-invalid-key.png)"
+    },
+    {
+      "id": "API-CRM-01",
+      "section": "Діагностика API замовлень",
+      "control": "`GET /orders/packer`, `GET /orders/outbox`",
+      "problem": "Обидва маршрути повернули 404 «Замовлення не знайдено»: статичні шляхи перехоплює раніше зареєстрований `/{order_id}`. Це додаткова перевірка API, а не клік окремої кнопки UI.",
+      "priority": "P1",
+      "last_reproduction": "22.11 · відповіді збережено в [даних аудиту](ui-audit-2026-11-29.json)"
+    }
+  ],
+  "coverage": [
+    {
+      "section": "Запуск",
+      "controls": "Відкрити `/` на порту 8000",
+      "result": "Сервер успішно запущено; сторінка відповідає 200. Авторизація зламана окремо.",
+      "verification": "29.11"
+    },
+    {
+      "section": "Навігація",
+      "controls": "Каталог, Склади, Замовлення, Кабінет керування, Інтеграції, Журнал, Тарифи, Бібліотека, Налаштування",
+      "result": "Усі 9 розділів відкрилися.",
+      "verification": "22.11 з реальною сесією; 29.11 лише деморежим"
+    },
+    {
+      "section": "Реєстрація",
+      "controls": "Порожня форма, Email, обов’язкові поля",
+      "result": "Працює: порожня форма не надсилається.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Реєстрація",
+      "controls": "Пароль / підтвердження з різними значеннями",
+      "result": "Працює: пояснення про різні паролі.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Реєстрація",
+      "controls": "«Зареєструватися», ФОП / Компанія, назва простору",
+      "result": "Обидва типи акаунту раніше створювались. Тепер 500 — AUTH-01.",
+      "verification": "22.11 успіх; 29.11 помилка"
+    },
+    {
+      "section": "Авторизація",
+      "controls": "Посилання «Увійти» / «Зареєструватися»",
+      "result": "Працює перемикання форм.",
+      "verification": "22.11 та 29.11"
+    },
+    {
+      "section": "Вхід",
+      "controls": "Неправильний пароль",
+      "result": "Раніше 401 зі зрозумілим повідомленням.",
+      "verification": "22.11; зараз SQL-помилка перешкоджає перевірці"
+    },
+    {
+      "section": "Вхід",
+      "controls": "«Увійти» з правильним паролем",
+      "result": "Раніше відкривав простір; тепер 500 — AUTH-01.",
+      "verification": "22.11 / 29.11"
+    },
+    {
+      "section": "Вхід",
+      "controls": "«Повторити підключення» після втрати мережі",
+      "result": "Працює: форма відновилась після навмисно перерваного запиту сесії.",
+      "verification": "22.11; контрольований збій"
+    },
+    {
+      "section": "Пробний доступ",
+      "controls": "«Пробний вхід», онбординг",
+      "result": "Раніше гостьовий простір відкривався; імпорт був обмежений. Тепер 500 — AUTH-01.",
+      "verification": "22.11 / 29.11"
+    },
+    {
+      "section": "Локальне демо",
+      "controls": "«Переглянути демо інтерфейсу без акаунту», вихід",
+      "result": "Працює, в тому числі 29.11.",
+      "verification": "Демодані, без справжньої синхронізації"
+    },
+    {
+      "section": "Вихід",
+      "controls": "Іконка виходу",
+      "result": "Раніше реальна сесія завершувалась; повертався екран входу. Вихід із демо працює і зараз.",
+      "verification": "22.11 / демо 29.11"
+    },
+    {
+      "section": "Захищені маршрути",
+      "controls": "Відкрити Склади без сесії",
+      "result": "Працює: відображається форма входу.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Онбординг",
+      "controls": "«Ознайомився, перейти до каталогу»",
+      "result": "Працює; відкриває каталог.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Хедер",
+      "controls": "Дзвіночок сповіщень",
+      "result": "Працює: відкриває журнал операцій.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Хедер",
+      "controls": "Темна / світла тема",
+      "result": "Працює перемикання кнопкою та прапорцем у налаштуваннях.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Простори",
+      "controls": "«Додати простір», створити ФОП, список просторів",
+      "result": "Працює створення й перемикання назад у початковий QA-простір.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "«Додати товар», «Зберегти товар»",
+      "result": "Працює: товар реально створено.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Порожній товар, некоректний JSON атрибутів",
+      "result": "Працює: збереження відхилено з поясненням.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "«Редагувати»",
+      "result": "Працює: редактор відкриває наявний товар, зміни зберігаються.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Пошук за SKU",
+      "result": "Працює: список звужується до одного товару.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Джерело: всі, Prom, Rozetka, Shopify, вручну та інші доступні значення",
+      "result": "Перемикання пройдено; для порожнього джерела показано порожній стан.",
+      "verification": "22.11; реальних товарів усіх зовнішніх джерел немає"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Категорії: всі, велосипеди, телефони, одяг, горіхи",
+      "result": "Перемикання пройдено, список перемальовується.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "«Скинути фільтри»",
+      "result": "Працює: пошук очищено й список повернуто.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Таблиця / сітка, «Переглянути приклад»",
+      "result": "Працює перемикання та демоперегляд.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Вибір рядка, «Вибрати всі товари на сторінці», зняття вибору",
+      "result": "Працює; кнопка експорту активується за наявності вибору.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Каталог",
+      "controls": "«Наступна сторінка», «Попередня сторінка»",
+      "result": "Працює після оновлення даних. Після імпорту список спочатку застарілий — IMPORT-02.",
+      "verification": "22.11; 55 тестових товарів"
+    },
+    {
+      "section": "Каталог",
+      "controls": "Наведення на рядок",
+      "result": "Працює: через 700 мс прев’ю відсутнє, після сумарних ≈2,2 с є. Це перевірка затримки, а не точності до мілісекунди.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Фото товару",
+      "controls": "Кнопка фото, «Наступне фото», «Попереднє фото», закрити",
+      "result": "Працює відкриття, карусель і закриття.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Таблиця",
+      "controls": "Назва + Enter; назва + Esc",
+      "result": "Працює збереження та скасування зміни.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Таблиця",
+      "controls": "Ціна `130,25` + Enter; від’ємна ціна; Esc",
+      "result": "Працює ціна з комою, валідація й скасування помилки.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Клавіатура",
+      "controls": "Ctrl+Enter, Esc, `/`",
+      "result": "Працює відкриття експорту, закриття Drawer і фокус пошуку. Cmd+Enter окремо на macOS не перевірявся.",
+      "verification": "22.11, Windows"
+    },
+    {
+      "section": "Редактор",
+      "controls": "«Основне», «Атрибути», «Ціни та канали», «Опис», «SEO»",
+      "result": "Усі 5 вкладок відкриваються; дані тестового товару збережені.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Атрибути",
+      "controls": "Пошук категорій, вибір категорії Prom",
+      "result": "Працює: вибрана категорія підставляється в товар.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Атрибути",
+      "controls": "«Додати поле», видалити власне поле",
+      "result": "Працює додавання й видалення динамічного поля.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Атрибути",
+      "controls": "JSON, одиниці виміру, габарити",
+      "result": "Валідні дані збережені; некоректний JSON відхилений.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Чернетки",
+      "controls": "Заповнити редактор, перезавантажити, відкрити знову",
+      "result": "Працює: чернетка відновлена з IndexedDB.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Фото у редакторі",
+      "controls": "Вибір PNG, стиснення, завантаження, збереження",
+      "result": "Працює з валідним PNG: фото збережено й відображається у прев’ю.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Фото у редакторі",
+      "controls": "Вибір TXT замість фото",
+      "result": "Працює відхилення формату. Пошкоджений PNG також відхилено; це не помилка завантаження валідних фото.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Видалення",
+      "controls": "«Видалити» товар, підтвердити",
+      "result": "Працює: тестовий товар зник із каталогу й потрапив у кошик.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Кошик",
+      "controls": "«Кошик та аудит», «Відновити»",
+      "result": "Працює відновлення; операції створення/видалення/відновлення є в аудиті.",
+      "verification": "22.11; очікування 30 днів не моделювалося"
+    },
+    {
+      "section": "Імпорт",
+      "controls": "«Імпорт», вибір файлу, назва постачальника",
+      "result": "Працює відкриття та завантаження.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Імпорт CSV",
+      "controls": "Завантажити → зіставити → перевірити → підтвердити",
+      "result": "Працює: товари реально додані; пройдено імпорт 1 і 51 рядка.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Імпорт",
+      "controls": "«Змінити колонки» до запуску",
+      "result": "Працює повернення до зіставлення та повторна перевірка.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Імпорт XLSX",
+      "controls": "Завантаження раніше експортованого PCM-файлу, попередня перевірка",
+      "result": "Працює. Повторний запис цього XLSX не запускався.",
+      "verification": "22.11; до етапу підтвердження"
+    },
+    {
+      "section": "Імпорт XML / YML",
+      "controls": "Завантаження тестових файлів, попередня перевірка",
+      "result": "Працює для обох форматів. Фінальний запис не запускався.",
+      "verification": "22.11; до етапу підтвердження"
+    },
+    {
+      "section": "Імпорт після завершення",
+      "controls": "«Підтвердити імпорт», «Змінити колонки»",
+      "result": "Помилка стану кнопок — IMPORT-01.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Імпорт Google Sheets",
+      "controls": "«Google Таблиці → PCM»",
+      "result": "Обмежено: без підключення 409; без service account — 503 з поясненням.",
+      "verification": "22.11; справжнього читання Google немає"
+    },
+    {
+      "section": "Імпорт Prom",
+      "controls": "«Prom.ua API → PCM»",
+      "result": "Обмежено: без токена 409 з поясненням.",
+      "verification": "22.11; справжнього магазину не читали"
+    },
+    {
+      "section": "AI",
+      "controls": "«Згенерувати з AI», «Спробувати AI»",
+      "result": "Вікно відкривається. Реальна генерація не підтверджена.",
+      "verification": "22.11"
+    },
+    {
+      "section": "AI",
+      "controls": "«Спрощений режим», «Власне завдання», поля генерації",
+      "result": "Працює перемикання двох режимів; некоректний файл відхиляється.",
+      "verification": "22.11"
+    },
+    {
+      "section": "AI",
+      "controls": "«Генерувати», прогрес, повтор генерації",
+      "result": "Заблоковано: під час проходу немає перевіреного провайдера. Недійсний QA-ключ OpenRouter не є працездатним підключенням.",
+      "verification": "Не виконувались inference та списання квитків"
+    },
+    {
+      "section": "Експорт",
+      "controls": "«Експорт», вибір призначення, закрити Drawer",
+      "result": "Працює відкриття, вибір усіх 6 доступних варіантів і закриття.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Експорт файлів",
+      "controls": "Excel, CSV, Excel для імпорту Prom",
+      "result": "Працює: файли реально завантажені; XLSX є ZIP-контейнерами, а не HTML-помилками.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Експорт Google Sheets",
+      "controls": "Вибрати Google Sheets, запустити",
+      "result": "Обмежено: перевірка готовності повідомляє про відсутнє підключення.",
+      "verification": "Реальне додавання рядків не перевірено"
+    },
+    {
+      "section": "Експорт Prom",
+      "controls": "Direct API та повний API-імпорт",
+      "result": "Обмежено: перевірка готовності показує відсутній токен; хибного успіху не показано.",
+      "verification": "Зовнішня відправка, квитанція та кнопка її перевірки не перевірені"
+    },
+    {
+      "section": "Журнал",
+      "controls": "Відкрити журнал, «CSV», «Excel»",
+      "result": "Працює: обидва звіти завантажено.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Журнал",
+      "controls": "Статуси / нотатки операцій",
+      "result": "Відображаються результати тестових операцій. Реальні помилки окремих SKU у зовнішньому магазині не створювались.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "«Додати склад», «Створити склад»",
+      "result": "Працює: створений тестовий склад.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "«Група товарів», «Додати SKU до обліку»",
+      "result": "Працює створення групи й прив’язка картки як варіанта.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "Вибір складу, фільтр, «Оновити»",
+      "result": "Працює відображення вибраного складу й оновлення.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "«Вимкнути склад» / «Увімкнути склад», підтвердження",
+      "result": "Працює обидві зміни на тестовому складі без активних резервів.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "«Залишки», «Резерви», «Журнал рухів», «Prom.ua залишки»",
+      "result": "Усі 4 вкладки відкрито.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "«Деталі», «Коригувати», зберегти коригування",
+      "result": "Працює додавання та зменшення залишку.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Резерви",
+      "controls": "«Створити резерв», «Скасувати», підтвердити",
+      "result": "Працює цикл резервування й звільнення кількості.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Резерви",
+      "controls": "«Відвантажити», «Повернути на склад», підтвердити",
+      "result": "Працює фізичне списання та повернення.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склади",
+      "controls": "«Далі», «Назад»",
+      "result": "Працює пагінація 26 варіантів. 25 додаткових QA-варіантів створено через API лише для підготовки даних.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Склад після втрати відповіді",
+      "controls": "Повторити непідтверджену операцію",
+      "result": "Працює: запит був виконаний, його відповідь навмисно втрачена; повтор зберіг результат 6 = 5 + 1, а не 7. Тестовий залишок повернуто до 5.",
+      "verification": "22.11; контрольований збій мережі"
+    },
+    {
+      "section": "Prom-склад",
+      "controls": "«Prom.ua», форма синхронізації залишків",
+      "result": "Вікно відкривається; показує вимоги до токена та ID.",
+      "verification": "22.11; автоматичну відправку й retry зовнішньої помилки не вмикали"
+    },
+    {
+      "section": "Персонал — симулятор",
+      "controls": "Ролі Owner, Deputy, Moderator, Admin",
+      "result": "Працює перемикання; доступні дії змінюються. Реальний доступ акаунту не змінюється.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Персонал — симулятор",
+      "controls": "«Забанити» / розблокувати, змінити роль, «Видалити», скинути",
+      "result": "Дії для дозволених тестових рядків виконані; власник прикладу захищений.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Реальна команда",
+      "controls": "«Команда простору», створити запрошення Manager / Worker",
+      "result": "Працює створення ручних запрошень. Листи не надсилаються.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Реальна команда",
+      "controls": "Прийняти запрошення",
+      "result": "Відсутнє в UI. Власний QA-працівник прийняв запрошення через API для продовження перевірки.",
+      "verification": "Частковий сценарій, не повний self-service"
+    },
+    {
+      "section": "Реальна команда",
+      "controls": "«Видалити з команди»",
+      "result": "Працює для власного тимчасового QA-працівника.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Реальна команда",
+      "controls": "Доступ Worker до створення запрошень",
+      "result": "Форма запрошення прихована. Це перевірка UI одного дозволу, не повний аудит RBAC усіх API.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Інтеграції",
+      "controls": "Prom, Rozetka, Shopify, OpenRouter: «Зберегти»",
+      "result": "Працює збереження явно недійсних QA-ключів. «Ключ збережено» не видається за успішний зв’язок.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Інтеграції",
+      "controls": "Ключ із пробілом, показати / приховати",
+      "result": "Пробіли відхилені; перемикання видимості поля працює.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Інтеграції Prom",
+      "controls": "«Перевірити зв’язок»",
+      "result": "Недійсний ключ відхиляється, але текст неякісний — PROM-01.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Інтеграції OpenRouter",
+      "controls": "«Перевірити ключ»",
+      "result": "Недійсний ключ відхиляється зі зрозумілим повідомленням.",
+      "verification": "22.11; не є перевіркою моделі чи Vision"
+    },
+    {
+      "section": "Rozetka / Shopify",
+      "controls": "Прямий обмін товарами",
+      "result": "Відсутній у поточному UI; інтерфейс прямо повідомляє, що конектор ще не реалізовано.",
+      "verification": "Збереження ключа саме по собі не підключає магазин"
+    },
+    {
+      "section": "Налаштування",
+      "controls": "«Зберегти профіль»",
+      "result": "Працює: нове ім’я з’явилося у хедері/профілі.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Налаштування",
+      "controls": "«Ключі маркетплейсів», повернення до налаштувань",
+      "result": "Працює навігація між розділами.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Google Sheets",
+      "controls": "«Зберегти» URL/ID",
+      "result": "Збереження синтаксично прийнятного тестового ID працює. Некоректний ID — SHEETS-01.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Google Sheets",
+      "controls": "«Підготувати аркуш»",
+      "result": "Обмежено: 503 із поясненням відсутнього service account.",
+      "verification": "Реальних заголовків у Google не створювали"
+    },
+    {
+      "section": "XML-фіди",
+      "controls": "«XML-фіди», створити фід, оновити посилання",
+      "result": "Метадані фіду створені, посилання замінюється. Готовий зовнішній XML та робота Redis не підтверджені.",
+      "verification": "22.11; фід мав стан підготовки"
+    },
+    {
+      "section": "Безпека",
+      "controls": "«Безпека та 2FA», неправильний пароль",
+      "result": "Працює відхилення 403.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Безпека",
+      "controls": "«Налаштувати 2FA», «Підтвердити 2FA»",
+      "result": "Працює з правильним паролем і справжнім одноразовим TOTP-кодом у QA-акаунті. Секрети та резервні коди в звіт не включені.",
+      "verification": "22.11; не є перевіркою аварійного розблокування"
+    },
+    {
+      "section": "Тарифи",
+      "controls": "Вибір локального бета-тарифу STANDARD / PRO",
+      "result": "Працює зміна тарифу тестового простору. Поточний LITE спочатку був правильно неактивним.",
+      "verification": "22.11; без платежу"
+    },
+    {
+      "section": "Тарифи",
+      "controls": "MCP, пакети квитків, додаткові місця, checkout",
+      "result": "Заблоковано / вимкнено за відсутності цін і готового платіжного налаштування.",
+      "verification": "Реальної оплати, поновлення та скасування контракту не було"
+    },
+    {
+      "section": "Sparky",
+      "controls": "Зірочка, закрити чат",
+      "result": "Працює відкриття та закриття.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Sparky",
+      "controls": "Швидкі переходи: каталог, тарифи, налаштування, інтеграції",
+      "result": "Працює навігація.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Sparky",
+      "controls": "Надіслати «відкрий тарифи»",
+      "result": "Працює перехід до тарифів.",
+      "verification": "22.11; загальні відповіді зовнішньої AI-моделі не перевірялися"
+    },
+    {
+      "section": "Підказка",
+      "controls": "Приховати пораду Sparky",
+      "result": "Працює приховування блоку.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Мобільний інтерфейс",
+      "controls": "Закрити попередження, відкрити меню, натиснути фон, перейти в розділ",
+      "result": "Працює на ширині 390 px; закриття фоном перевірено у відкритій області праворуч від меню.",
+      "verification": "22.11 · [скриншот](ui-audit-2026-11-29/mobile-settings.png)"
+    },
+    {
+      "section": "Втрата мережі",
+      "controls": "«Повторити» у каталозі",
+      "result": "Працює: після навмисного зриву GET список завантажився повторно.",
+      "verification": "22.11"
+    },
+    {
+      "section": "Аварійний lockdown",
+      "controls": "Розблокувати простір, перевірити стан",
+      "result": "Не викликали інцидент; не перевірені повідомлення власнику та розблокування.",
+      "verification": "Умовний стан поза цим проходом"
+    }
+  ],
+  "evidence_steps": [
+    {
+      "mode": "reproduce",
+      "section": "CRM — перевірка результату",
+      "control": "фільтр статусу зберігає вибір",
+      "status": "fail",
+      "verified": true,
+      "note": "expect(locator).toHaveValue(expected) failed\n\nLocator:  locator('#order-status-filter')\nExpected: \"confirmed\"\nReceived: \"\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveValue\" locator('#order-status-filter') with timeout 5000ms\n  - waiting for locator('#order-status-filter')\n    14 × locator resolved to <select aria-label=\"Статус\" id=\"order-status-filter\">…</select>\n       - unexpected value \"\"\n"
+    },
+    {
+      "mode": "reproduce",
+      "section": "CRM — перевірка результату",
+      "control": "фільтр каналу зберігає вибір",
+      "status": "fail",
+      "verified": true,
+      "note": "expect(locator).toHaveValue(expected) failed\n\nLocator:  locator('#order-channel-filter')\nExpected: \"shopify\"\nReceived: \"\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveValue\" locator('#order-channel-filter') with timeout 5000ms\n  - waiting for locator('#order-channel-filter')\n    14 × locator resolved to <select aria-label=\"Канал\" id=\"order-channel-filter\">…</select>\n       - unexpected value \"\"\n"
+    },
+    {
+      "mode": "reproduce",
+      "section": "CRM — перевірка результату",
+      "control": "режим пакувальника прибирає суму",
+      "status": "fail",
+      "verified": true,
+      "note": "expect(locator).toHaveValue(expected) failed\n\nLocator:  locator('#order-role-switch')\nExpected: \"packer\"\nReceived: \"owner\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveValue\" locator('#order-role-switch') with timeout 5000ms\n  - waiting for locator('#order-role-switch')\n    14 × locator resolved to <select aria-label=\"Роль\" id=\"order-role-switch\">…</select>\n       - unexpected value \"owner\"\n"
+    },
+    {
+      "mode": "controls-final",
+      "section": "CRM — перевірка результату",
+      "control": "пошук зберігає введений текст",
+      "status": "fail",
+      "verified": true,
+      "note": "expect(locator).toHaveValue(expected) failed\n\nLocator:  locator('#order-search')\nExpected: \"QA-SEARCH\"\nReceived: \"\"\nTimeout:  5000ms\n\nCall log:\n  - Expect \"toHaveValue\" locator('#order-search') with timeout 5000ms\n  - waiting for locator('#order-search')\n    14 × locator resolved to <input value=\"\" id=\"order-search\" aria-label=\"Пошук\" placeholder=\"ТТН / телефон / номер…\"/>\n       - unexpected value \"\"\n"
+    },
+    {
+      "mode": "edge-cases",
+      "section": "Склад — втрата відповіді",
+      "control": "залишок після повтору",
+      "status": "pass",
+      "verified": true,
+      "note": "Очікувано 6 (5+1 один раз), отримано 6"
+    },
+    {
+      "mode": "files-final",
+      "section": "Каталог",
+      "control": "кількість після перезавантаження",
+      "status": "observed",
+      "note": "API 55; UI 55"
+    },
+    {
+      "mode": "photo-retest",
+      "section": "Діагностика API CRM",
+      "control": "GET /orders/packer",
+      "status": "fail",
+      "verified": true,
+      "note": "HTTP 404: {\"status\":\"error\",\"code\":404,\"message\":\"Замовлення не знайдено\",\"severity\":\"warning\"}"
+    },
+    {
+      "mode": "photo-retest",
+      "section": "Діагностика API CRM",
+      "control": "GET /orders/outbox",
+      "status": "fail",
+      "verified": true,
+      "note": "HTTP 404: {\"status\":\"error\",\"code\":404,\"message\":\"Замовлення не знайдено\",\"severity\":\"warning\"}"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "section": "Авторизація 29.11",
+      "control": "Увійти — чинний QA-акаунт",
+      "status": "fail",
+      "verified": true,
+      "note": "HTTP 500: {\"status\":\"error\",\"code\":500,\"message\":\"Внутрішня помилка сервера. Спробуйте пізніше\",\"severity\":\"critical\"}"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "section": "Авторизація 29.11",
+      "control": "Зареєструватися — новий QA-акаунт",
+      "status": "fail",
+      "verified": true,
+      "note": "HTTP 500: {\"status\":\"error\",\"code\":500,\"message\":\"Внутрішня помилка сервера. Спробуйте пізніше\",\"severity\":\"critical\"}"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "section": "Авторизація 29.11",
+      "control": "Пробний вхід",
+      "status": "fail",
+      "verified": true,
+      "note": "HTTP 500: {\"status\":\"error\",\"code\":500,\"message\":\"Внутрішня помилка сервера. Спробуйте пізніше\",\"severity\":\"critical\"}"
+    }
+  ],
+  "http_errors": [
+    {
+      "mode": "bootstrap",
+      "url": "/api/v1/auth/me",
+      "status": 401,
+      "method": "GET"
+    },
+    {
+      "mode": "imports",
+      "url": "/api/v1/workspaces/{workspace_id}/supplier-imports/google-sheets",
+      "status": 409,
+      "method": "POST"
+    },
+    {
+      "mode": "imports",
+      "url": "/api/v1/workspaces/{workspace_id}/prom/imports",
+      "status": 409,
+      "method": "POST"
+    },
+    {
+      "mode": "settings",
+      "url": "/api/v1/workspaces/{workspace_id}/connections",
+      "status": 500,
+      "method": "PUT"
+    },
+    {
+      "mode": "settings",
+      "url": "/api/v1/workspaces/{workspace_id}/connections/google_sheets/initialize",
+      "status": 503,
+      "method": "POST"
+    },
+    {
+      "mode": "settings",
+      "url": "/api/v1/workspaces/{workspace_id}/supplier-imports/google-sheets",
+      "status": 503,
+      "method": "POST"
+    },
+    {
+      "mode": "settings",
+      "url": "/api/v1/workspaces/{workspace_id}/security/totp/setup",
+      "status": 403,
+      "method": "POST"
+    },
+    {
+      "mode": "auth",
+      "url": "/api/v1/auth/me",
+      "status": 401,
+      "method": "GET"
+    },
+    {
+      "mode": "auth",
+      "url": "/api/auth/login",
+      "status": 401,
+      "method": "POST"
+    },
+    {
+      "mode": "reproduce",
+      "url": "/api/v1/workspaces/{workspace_id}/supplier-imports/bdf5f82823364415bce47b826619ce24/start",
+      "status": 409,
+      "method": "POST"
+    },
+    {
+      "mode": "reproduce",
+      "url": "/api/v1/workspaces/{workspace_id}/supplier-imports/bdf5f82823364415bce47b826619ce24/preview",
+      "status": 409,
+      "method": "POST"
+    },
+    {
+      "mode": "integrations",
+      "url": "/api/v1/workspaces/{workspace_id}/prom/connection/test",
+      "status": 502,
+      "method": "POST"
+    },
+    {
+      "mode": "integrations",
+      "url": "/api/v1/workspaces/{workspace_id}/integrations/openrouter/test",
+      "status": 502,
+      "method": "POST"
+    },
+    {
+      "mode": "recheck-2026-11-29",
+      "url": "/api/v1/auth/me",
+      "status": 401,
+      "method": "GET"
+    },
+    {
+      "mode": "recheck-2026-11-29",
+      "url": "/api/auth/login",
+      "status": 500,
+      "method": "POST"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "url": "/api/v1/auth/me",
+      "status": 401,
+      "method": "GET"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "url": "/api/auth/login",
+      "status": 500,
+      "method": "POST"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "url": "/api/auth/register",
+      "status": 500,
+      "method": "POST"
+    },
+    {
+      "mode": "blocked-auth-2026-11-29",
+      "url": "/api/v1/auth/guest",
+      "status": 500,
+      "method": "POST"
+    }
+  ],
+  "screenshots": [
+    "ui-audit-2026-11-29/2026-11-29-login-failed.png",
+    "ui-audit-2026-11-29/2026-11-29-register-failed.png",
+    "ui-audit-2026-11-29/2026-11-29-guest-failed.png",
+    "ui-audit-2026-11-29/defect-orders-status.png",
+    "ui-audit-2026-11-29/defect-orders-channel.png",
+    "ui-audit-2026-11-29/defect-orders-search.png",
+    "ui-audit-2026-11-29/defect-orders-packer.png",
+    "ui-audit-2026-11-29/sheets-invalid-id.png",
+    "ui-audit-2026-11-29/defect-import-confirm-again.png",
+    "ui-audit-2026-11-29/defect-import-remap-after-done.png",
+    "ui-audit-2026-11-29/catalog-pagination.png",
+    "ui-audit-2026-11-29/catalog-pagination-refreshed.png",
+    "ui-audit-2026-11-29/prom-invalid-key.png",
+    "ui-audit-2026-11-29/mobile-settings.png"
+  ],
+  "limits": [
+    "No live marketplace writes, real Google Sheets read/write, AI inference or payments.",
+    "All product and stock mutations were scoped to owned QA workspaces.",
+    "API invitation acceptance and 25 variant creations were data preparation, not UI clicks.",
+    "Conditional lockdown, checkout contracts, import receipt polling and real Prom stock retry were not reached.",
+    "Nov 22 passes require another private rerun after the Nov 29 authentication blocker.",
+    "Raw selector and corrupt-fixture failures are not application defects."
+  ]
+}

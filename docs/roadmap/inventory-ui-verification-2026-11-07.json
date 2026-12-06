@@ -1,0 +1,82 @@
+{
+  "date": "2026-11-07",
+  "scope": "Inventory screen in the existing single-file Vanilla SPA",
+  "roadmap": {
+    "requirements": 34,
+    "done": 3,
+    "partial": 19,
+    "not_started": 12
+  },
+  "checks": {
+    "sqlite_inventory_and_migration": {
+      "passed": 24,
+      "junit": {
+        "tests": 24,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    },
+    "postgres_inventory_api": {
+      "passed": 23,
+      "junit": {
+        "tests": 23,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    },
+    "current_ui_browser_suites": {
+      "enterprise-ui": {
+        "passed": 10,
+        "duration_ms": 18389.497
+      },
+      "inventory-ui": {
+        "passed": 4,
+        "duration_ms": 18762.229
+      }
+    },
+    "current_ui_browser_total_passed": 14,
+    "single_file_build": "passed",
+    "source_build_served_equal": true,
+    "html_sha256": "f2fb6661e02ef7010d67feec5756f439c5744581afd31020ecf26d903a0f32da",
+    "actionlint": "passed",
+    "worker_configuration": "passed",
+    "health_and_readiness": 200
+  },
+  "verified_ui_behaviors": [
+    "create warehouse and product family; link an existing catalogue card",
+    "adjust stock; reject insufficient stock; reserve, fulfill and return",
+    "recover a committed adjustment after a lost response and page reload with the same request key",
+    "server-side SKU search, warehouse filter, pagination and escaped catalogue text",
+    "real Worker membership is read-only despite header role simulation",
+    "mobile viewport has no document overflow; dark/light themes"
+  ],
+  "browser_test_isolation": {
+    "separate_database_per_suite": true,
+    "application_auth_and_rate_limits_unchanged": true,
+    "command": "pnpm --dir frontend run test:e2e"
+  },
+  "previous_full_backend_suites": {
+    "record": "inventory-verification-2026-11-07.json",
+    "sqlite_passed": 435,
+    "postgres_passed": 436,
+    "rerun_for_this_ui_change": false
+  },
+  "local_service": {
+    "url": "http://127.0.0.1:8000/#inventory",
+    "schema_revision": "20261107_10",
+    "new_schema_migration_required": false
+  },
+  "test_cleanup": {
+    "postgres_stopped_cleanly": true,
+    "temporary_drive_mapping_removed": true
+  },
+  "boundaries": {
+    "marketplace_stock_sync_implemented": false,
+    "orders_ingest_implemented": false,
+    "live_marketplace_writes_tested": false,
+    "production_deployed": false,
+    "github_runner_executed": false
+  }
+}

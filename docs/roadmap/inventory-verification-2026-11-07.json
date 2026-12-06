@@ -1,0 +1,107 @@
+{
+  "date": "2026-11-07",
+  "timezone": "Europe/Kiev",
+  "scope": "Inventory foundation based on supplied Warehouse/Variant/Reservation code",
+  "roadmap": {
+    "requirements": 34,
+    "done": 2,
+    "partial": 20,
+    "not_started": 12,
+    "status_record": "status-2026-11-07.json"
+  },
+  "backend": {
+    "sqlite": {
+      "passed": 435,
+      "skipped": 1,
+      "subtests_passed": 6,
+      "junit": {
+        "tests": 442,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 1
+      }
+    },
+    "postgres": {
+      "passed": 436,
+      "skipped": 0,
+      "subtests_passed": 6,
+      "junit": {
+        "tests": 442,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      },
+      "isolation": "disposable private schemas; working database remains SQLite"
+    },
+    "final_sqlite_inventory_migration_rbac_workers": {
+      "passed": 53,
+      "junit": {
+        "tests": 53,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    },
+    "final_postgres_inventory_migration": {
+      "passed": 23,
+      "junit": {
+        "tests": 23,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      }
+    }
+  },
+  "frontend": {
+    "current_ui_e2e_passed": 10,
+    "duration_seconds": 22.1,
+    "isolated_managed_server": true,
+    "inventory_ui_implemented": false
+  },
+  "verified_behaviors": [
+    "two concurrent buyers, one unit: one reservation and one HTTP 409",
+    "concurrent duplicate order: one reservation ID and one ledger movement",
+    "concurrent fulfill and cancel: one terminal movement",
+    "competing expiry workers: one release",
+    "tenant isolation enforced by API and composite database foreign keys",
+    "RBAC checked again after acquiring the workspace write lock",
+    "balance, reservation, ledger and audit roll back together on failure",
+    "catalogue-linked variants retain one SKU/price source and existing quotas",
+    "inventory migration preserves catalogue; nonempty downgrade refused",
+    "whole guest-workspace expiry removes inventory without orphans"
+  ],
+  "working_database": {
+    "revision": "20261107_10",
+    "backup_created": true,
+    "pre_post_migration_row_counts_and_hashes_equal": true,
+    "preserved_tables": [
+      "saas_users",
+      "saas_workspaces",
+      "saas_cards",
+      "saas_connections",
+      "products"
+    ],
+    "existing_stock_attributes_automatically_migrated": false
+  },
+  "local_service": {
+    "url": "http://127.0.0.1:8000/",
+    "health": 200,
+    "ready": 200,
+    "docs": 200,
+    "inventory_openapi_paths": 12,
+    "worker_runtime_check": "passed"
+  },
+  "boundaries": {
+    "live_marketplace_writes": false,
+    "orders_ingest_implemented": false,
+    "inventory_outbox_implemented": false,
+    "automatic_marketplace_stock_sync_implemented": false,
+    "production_deployed": false,
+    "real_payments_performed": false,
+    "application_ledger_hooks_replace_production_db_permissions": false
+  },
+  "test_runtime_cleanup": {
+    "postgres_cleanly_stopped": true,
+    "temporary_drive_mapping_removed": true
+  }
+}

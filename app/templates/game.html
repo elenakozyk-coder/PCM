@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#243c35" />
+    <title>My Kitchen</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/game.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="game-header">
+        <a class="wordmark" href="/game" aria-label="My Kitchen — головне меню">
+          <span class="wordmark-mark">MK</span>
+          <span>MY KITCHEN</span>
+        </a>
+        <div class="city-label"><span class="city-dot"></span> HAMBURG, DEUTSCHLAND</div>
+        <button class="icon-button" id="settingsButton" type="button" aria-label="Налаштування" title="Налаштування">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Zm8 4.8a8.4 8.4 0 0 0 0-2.4l1.7-1.3-1.7-3-2 .8a8.5 8.5 0 0 0-2-1.2l-.3-2.2h-3.5l-.3 2.2a8.5 8.5 0 0 0-2 1.2l-2-.8-1.7 3L8 10.8a8.4 8.4 0 0 0 0 2.4l-1.7 1.3 1.7 3 2-.8a8.5 8.5 0 0 0 2 1.2l.3 2.2h3.5l.3-2.2a8.5 8.5 0 0 0 2-1.2l2 .8 1.7-3L20 13.2Z" /></svg>
+        </button>
+      </header>
+
+      <section class="screen start-screen" id="startScreen" aria-labelledby="gameTitle">
+        <div class="start-copy">
+          <p class="eyebrow"><span>НОВА ГРА</span><span class="eyebrow-line"></span><span>HAMBURG · 08:15</span></p>
+          <h1 id="gameTitle">Місто прокидається.<br /><em>Кухня теж.</em></h1>
+          <p class="intro-copy">Твоя перша власна кафешка у старому будинку Гамбурга. Наведи лад, облаштуй простір і дай місту привід повернутися.</p>
+
+          <fieldset class="character-picker">
+            <legend>ОБЕРИ СВОГО ПЕРСОНАЖА</legend>
+            <div class="character-options">
+              <button class="character-option selected" type="button" data-character="lea" aria-pressed="true"><span class="character-avatar avatar-lea">L</span><span><strong>Леа</strong><small>Любить затишок</small></span></button>
+              <button class="character-option" type="button" data-character="jonas" aria-pressed="false"><span class="character-avatar avatar-jonas">J</span><span><strong>Йонас</strong><small>Знається на кухні</small></span></button>
+              <button class="character-option" type="button" data-character="mira" aria-pressed="false"><span class="character-avatar avatar-mira">M</span><span><strong>Міра</strong><small>Знає все місто</small></span></button>
+            </div>
+          </fieldset>
+
+          <fieldset class="mode-picker">
+            <legend>ОБЕРИ ТЕМП ГРИ</legend>
+            <div class="mode-options">
+              <button class="mode-option" type="button" data-mode="free" aria-pressed="false">
+                <span class="mode-name">Вільний</span><span class="mode-note">Гра без фінансового тиску</span>
+              </button>
+              <button class="mode-option selected" type="button" data-mode="normal" aria-pressed="true">
+                <span class="mode-name">Звичайний</span><span class="mode-note">Збалансований початок</span>
+              </button>
+              <button class="mode-option" type="button" data-mode="hard" aria-pressed="false">
+                <span class="mode-name">Важкий</span><span class="mode-note">Вищі ціни, вибагливі гості</span>
+              </button>
+            </div>
+          </fieldset>
+
+          <button class="start-button" id="startGame" type="button"><span>ВІДЧИНИТИ ДВЕРІ</span><span aria-hidden="true">↗</span></button>
+          <button class="continue-button" id="continueGame" type="button" hidden>Продовжити збережену гру <span aria-hidden="true">→</span></button>
+          <p class="start-footnote">ПЕРШИЙ ПОВЕРХ · ТВОЇ ПРАВИЛА · ТВОЄ МЕНЮ</p>
+        </div>
+
+        <div class="facade-scene" aria-label="Кафе на вулиці старого Гамбурга">
+          <div class="scene-skyline"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="scene-caption"><span>ST. PAULI</span><span>53° 33' N</span></div>
+          <div class="building">
+            <div class="upper-floor"><div class="upper-window"><i></i></div><div class="upper-window"><i></i></div></div>
+            <div class="upper-floor second-floor"><div class="upper-window"><i></i></div><div class="upper-window"><i></i></div></div>
+            <div class="shopfront">
+              <div class="awning"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+              <div class="shop-window"><i class="plant-pot"></i><span class="window-glint"></span></div>
+              <div class="shop-door"><span class="door-glass"></span><i></i></div>
+              <div class="shop-window right-window"><i class="cafe-table"></i><span class="window-glint"></span></div>
+            </div>
+            <div class="building-sign">KLEINE KÜCHE</div>
+          </div>
+          <div class="pavement"><span class="bike"><i></i><i></i></span><span class="street-lamp"></span><span class="pavement-line"></span></div>
+          <div class="scene-note"><span class="note-pin"></span><span>ТВОЄ МІСЦЕ<br /><strong>ТВОЯ ІСТОРІЯ</strong></span></div>
+        </div>
+      </section>
+
+      <section class="screen cafe-screen" id="cafeScreen" hidden aria-labelledby="cafeTitle">
+        <header class="cafe-toolbar">
+          <div class="cafe-title-wrap"><button class="back-button" id="backToMenu" type="button" aria-label="Назад до меню">←</button><div><span class="eyebrow">ST. PAULI · HAMBURG</span><h1 id="cafeTitle">Kleine Küche</h1></div><span class="character-badge" id="characterBadge">Леа</span></div>
+          <div class="cafe-actions"><span class="mode-badge" id="activeMode">Звичайний режим</span><strong class="cash-display" id="cashDisplay">$ 850</strong><button class="tool-button" id="computerButton" type="button"><span class="button-icon">▣</span> Комп’ютер</button><button class="tool-button" id="cleanButton" type="button"><span class="button-icon">✳</span> Прибрати</button><button class="tool-button" id="removeButton" type="button"><span class="button-icon">−</span> Прибрати меблі</button></div>
+        </header>
+
+        <div class="cafe-layout">
+          <section class="room-panel" aria-label="Планування кафе">
+            <div class="room-heading"><div><span class="eyebrow">ПЛАН ПЕРШОГО ПОВЕРХУ</span><h2>Твій зал</h2></div><span class="room-dimensions">9 × 7 МІСЦЬ</span></div>
+            <div class="room-frame"><div class="room-grid" id="roomGrid" role="grid" aria-label="Сітка кафе, натисни на вільну клітинку, щоб розмістити предмет"></div><div class="room-legend"><span><i class="legend-window"></i> Вітрини — незмінні</span><span><i class="legend-door"></i> Вхід по центру</span><span id="placementHint">Обери предмет у комп’ютері, щоб розмістити</span></div></div>
+            <div class="room-footer"><span><i class="status-light"></i> КАФЕ ВІДКРИТЕ</span><span id="furnitureCount">Предметів: 0</span></div>
+          </section>
+
+          <aside class="guest-panel" aria-label="Відгуки гостей">
+            <div class="guest-heading"><div><span class="eyebrow">ГОЛОС МІСТА</span><h2>Як тут гостям?</h2></div><div class="rating" id="ratingDisplay">3.2<span>/5</span></div></div>
+            <div class="metric-list">
+              <div class="metric-row"><div><span>Швидкість кухні</span><strong id="speedValue">—</strong></div><div class="metric-track"><i id="speedBar"></i></div></div>
+              <div class="metric-row"><div><span>Чистота</span><strong id="cleanValue">—</strong></div><div class="metric-track"><i id="cleanBar"></i></div></div>
+              <div class="metric-row"><div><span>Зручність залу</span><strong id="comfortValue">—</strong></div><div class="metric-track"><i id="comfortBar"></i></div></div>
+              <div class="metric-row"><div><span>Туалет для гостей</span><strong id="toiletValue">—</strong></div><div class="metric-track"><i id="toiletBar"></i></div></div>
+            </div>
+            <div class="review-card"><span class="review-stars" id="reviewStars">★★★☆☆</span><p id="reviewText">Зайшов би ще раз, але тут поки трохи бракує затишку.</p><span class="review-author" id="reviewAuthor">ЛІЗА · СУСІДКА ЗА РОГОМ</span></div>
+            <div class="goal-note"><span class="goal-mark">01</span><span>ПЕРШИЙ КРОК<strong>Зроби кафе чистим і зручним</strong></span></div>
+          </aside>
+        </div>
+      </section>
+
+      <dialog class="settings-dialog" id="settingsDialog">
+        <form method="dialog"><button class="dialog-close" aria-label="Закрити">×</button></form>
+        <span class="eyebrow">ТВОЯ ГРА</span><h2>Налаштування</h2>
+        <label class="setting-row" for="musicToggle"><span><strong>Музика</strong><small>Музичну тему додамо пізніше</small></span><input id="musicToggle" type="checkbox" disabled /></label>
+        <label class="setting-row" for="soundToggle"><span><strong>Звуки інтерфейсу</strong><small>Короткі звуки дій у грі</small></span><input id="soundToggle" type="checkbox" checked /></label>
+        <label class="setting-row volume-setting" for="volumeSlider"><span><strong>Гучність</strong><small id="volumeLabel">70%</small></span><input id="volumeSlider" type="range" min="0" max="100" value="70" /></label>
+        <form method="dialog"><button class="dialog-done">Готово</button></form>
+      </dialog>
+
+      <dialog class="store-dialog" id="storeDialog">
+        <form method="dialog"><button class="dialog-close" aria-label="Закрити">×</button></form>
+        <span class="eyebrow">МАГАЗИН · КОМП’ЮТЕР НА РЕСЕПШЕНІ</span><h2>Що замовимо?</h2>
+        <p class="store-description">Обери меблі або техніку, а потім постав їх у будь-якому вільному місці залу.</p>
+        <div class="store-items" id="storeItems"></div>
+        <p class="store-balance">Твій баланс <strong id="storeBalance">$ 850</strong></p>
+      </dialog>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </main>
+    <script src="/static/game.js"></script>
+  </body>
+</html>

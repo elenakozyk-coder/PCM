@@ -1,0 +1,125 @@
+{
+  "date": "2026-11-01",
+  "roadmap": {
+    "source": "master-plan.uk.md",
+    "requirements": 34,
+    "done": 2,
+    "partial": 16,
+    "not_started": 16
+  },
+  "backend": {
+    "sqlite": {
+      "pytest_passed": 406,
+      "skipped": 1,
+      "subtests_passed": 6,
+      "junit": {
+        "tests": 413,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 1
+      }
+    },
+    "postgres": {
+      "version": "17.11",
+      "pytest_passed": 407,
+      "skipped": 0,
+      "subtests_passed": 6,
+      "junit": {
+        "tests": 413,
+        "errors": 0,
+        "failures": 0,
+        "skipped": 0
+      },
+      "isolation": "private per-test schemas; working catalog not migrated"
+    }
+  },
+  "frontend": {
+    "current_ui_e2e_passed": 10,
+    "managed_playwright_server_mode_passed_before_final_review_change": 9,
+    "helper_unit_tests_passed": 75,
+    "single_file_build": "passed",
+    "sha256": "759244c4004788fbe236ce560338ea5c97031a94a32e56148f03ede21ff9800c"
+  },
+  "security": {
+    "scanner": "pip-audit",
+    "known_advisory_records_before": 81,
+    "affected_packages_before": [
+      {
+        "package": "certifi",
+        "version": "2026.7.22",
+        "advisory_records": 2
+      },
+      {
+        "package": "jinja2",
+        "version": "3.1.4",
+        "advisory_records": 6
+      },
+      {
+        "package": "pillow",
+        "version": "12.3.0",
+        "advisory_records": 39
+      },
+      {
+        "package": "pip",
+        "version": "26.1.2",
+        "advisory_records": 2
+      },
+      {
+        "package": "pyasn1",
+        "version": "0.6.4",
+        "advisory_records": 4
+      },
+      {
+        "package": "python-multipart",
+        "version": "0.0.9",
+        "advisory_records": 14
+      },
+      {
+        "package": "starlette",
+        "version": "0.38.6",
+        "advisory_records": 14
+      }
+    ],
+    "known_advisory_records_after": 0,
+    "ignored_advisories": [],
+    "installed_versions": {
+      "fastapi": "0.162.0",
+      "starlette": "1.10.0",
+      "jinja2": "3.1.6",
+      "python-multipart": "0.0.33",
+      "pillow": "13.0.0",
+      "cryptography": "50.0.2",
+      "certifi": "2026.10.23",
+      "pyasn1": "0.6.5",
+      "pip": "26.2.2"
+    },
+    "credential_upgrade": {
+      "checked": 1,
+      "current": 1,
+      "legacy": 0,
+      "algorithm": "AES-256-GCM",
+      "database_and_key_backups_created": true
+    }
+  },
+  "configuration": {
+    "actionlint": "1.7.12: passed",
+    "compose_config": "passed; separate app/worker",
+    "worker_runtime_check": "passed",
+    "pip_check": "passed",
+    "working_schema_revision": "20261021_09"
+  },
+  "boundaries": {
+    "github_runner_executed": false,
+    "linux_docker_images_built_locally": false,
+    "live_marketplace_writes_tested": false,
+    "real_payments_performed": false,
+    "production_deployed": false,
+    "black_friday_load_test_completed": false
+  },
+  "local_service": {
+    "url": "http://127.0.0.1:8000/",
+    "health": 200,
+    "ready": 200,
+    "source_build_served_html_equal": true
+  }
+}

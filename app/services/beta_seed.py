@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.beta import BetaConfig, BetaInviteCode
+from app.models.saas import Membership, User
+
+
+FOUNDER_EMAIL = "illakozyk2014@gmail.com"
+STARTER_INVITES = (
+    ("PCM-VIP-TEACHER", "Вчителька (VIP)"),
+    ("PCM-VIP-FAMILY1", "Тато / Сім'я"),
+    ("PCM-EA-START03", "Тестер першої хвилі"),
+)
+
+
+def seed_closed_beta(db: Session) -> None:
+    config = db.scalar(select(BetaConfig).order_by(BetaConfig.id).limit(1))
+    if config is None:
+        config = BetaConfig(
+            max_seats=7,
+            launched_at=datetime.now(UTC).replace(tzinfo=None),
+            release_name="PCM Early Access",
+        )
+        db.add(config)
+    else:
+        config.max_seats = 7
+        config.release_name = "PCM Early Access"
+
+    founder = db.scalar(select(User).where(User.email == FOUNDER_EMAIL))
+    if founder is not None:
+        founder.full_name = "Ілля Козук"
+        founder.is_founder = True
+        for membership in db.scalars(select(Membership).where(Membership.user_id == founder.id)):
+            membership.role = "owner"
+
+    if db.scalar(select(BetaInviteCode.id).limit(1)) is None:
+        for code, note in STARTER_INVITES:
+            db.add(BetaInviteCode(
+                code=code,
+                note=note,
+                created_by_email=FOUNDER_EMAIL,
+                status="active",
+            ))
+
+    db.commit()

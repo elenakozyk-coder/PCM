@@ -1,0 +1,145 @@
+name: PCM quality gate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pcm-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ENVIRONMENT: local
+  BILLING_ENABLED: "false"
+  SECURITY_NOTIFICATIONS_ENABLED: "false"
+  GOOGLE_APPLICATION_CREDENTIALS: ""
+  RUN_WORKERS: "false"
+  JWT_SECRET: pcm-ci-only-jwt-key-never-use-in-production
+  # Public deterministic test material, never a production encryption key.
+  ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: pcm_test
+          POSTGRES_USER: pcm_test
+          POSTGRES_PASSWORD: ci-only-password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pcm_test -d pcm_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip check
+      - name: PostgreSQL tests use disposable private schemas
+        if: matrix.database == 'postgres'
+        run: echo 'PCM_TEST_DATABASE_URL=postgresql+psycopg://pcm_test:ci-only-password@127.0.0.1:5432/pcm_test' >> "$GITHUB_ENV"
+      - name: Check Redis connectivity
+        run: python -c "import redis; assert redis.Redis(host='127.0.0.1', port=6379, socket_timeout=3).ping()"
+      - name: Business logic, authorization, retries and migrations
+        run: python -m pytest tests -q --disable-warnings --junitxml=.runtime/backend-${{ matrix.database }}.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: backend-${{ matrix.database }}-results
+          path: .runtime/backend-${{ matrix.database }}.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PCM_E2E_MANAGED_SERVER: "1"
+      PCM_E2E_BASE_URL: http://127.0.0.1:8001
+      PUBLIC_URL: http://127.0.0.1:8001
+      DATABASE_URL: sqlite:///./.runtime/ci-browser.db
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - run: corepack enable && corepack prepare pnpm@11.25.0 --activate
+      - run: python -m pip install -r requirements.txt
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: pnpm --dir frontend build
+      - run: pnpm --dir frontend test
+      - run: pnpm --dir frontend exec playwright install --with-deps chromium
+      - name: Current single-file UI regression suite
+        run: pnpm --dir frontend run test:e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-failure-details
+          path: frontend/test-results
+          retention-days: 7
+
+  containers:
+    needs: [backend, frontend, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the exact web and backend deployment targets
+        run: |
+          docker build --target web --tag pcm-web:ci .
+          docker build --target backend --tag pcm-backend:ci .
+      # Deployment needs a chosen host, HTTPS and its protected environment.
+      # This gate builds images without publishing or touching a live server.
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -r requirements.txt 'pip-audit>=2.9,<3'
+      - name: Block known Python dependency advisories
+        run: python -m pip_audit --strict --progress-spinner off --format json --output dependency-audit.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dependency-audit
+          path: dependency-audit.json
+          if-no-files-found: ignore
+          retention-days: 7

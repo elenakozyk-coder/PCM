@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-14",
+  "timezone": "Europe/Kiev",
+  "cause": "app.main imported bulk_operations, which imported pandas not declared in requirements or installed in the server environment",
+  "changes": [
+    "Declared and installed pandas dependency",
+    "Restored local first-run table initialization",
+    "Readiness checks the database and returns sanitized 503 on outage",
+    "Restored Origin validation for browser API mutations"
+  ],
+  "verification": {
+    "pytest": {
+      "tests": 23,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    },
+    "dependency_check": "passed",
+    "worker_configuration_check": "passed",
+    "single_file_frontend_build": "passed",
+    "http_checks": {
+      "/": 200,
+      "/api/health": 200,
+      "/api/ready": 200,
+      "/login": 200,
+      "/docs": 200,
+      "/openapi.json": 200,
+      "foreign_origin_register": 403
+    },
+    "browser": {
+      "engine": "Microsoft Edge",
+      "login_form_visible": true,
+      "page_errors": 0,
+      "screenshot": ".runtime/startup-fix-2026-11-14.png"
+    }
+  },
+  "local_url": "http://127.0.0.1:8000/#products",
+  "sqlite_backup_created": true,
+  "real_marketplace_writes_performed": false
+}

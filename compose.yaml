@@ -1,0 +1,123 @@
+name: pcm
+x-app: &app
+  build: {context: ., target: backend}
+  env_file: .env
+  environment: &app-environment
+    ENVIRONMENT: production
+    DEBUG: "false"
+    ENABLE_LEGACY_API: "false"
+    COOKIE_SECURE: "true"
+    BILLING_ENABLED: ${BILLING_ENABLED:-false}
+    PUBLIC_URL: https://${PCM_DOMAIN:?Set PCM_DOMAIN in .env}
+    CORS_ORIGINS: '["https://${PCM_DOMAIN}"]'
+    JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set independent ENCRYPTION_KEY in .env}
+    DATABASE_URL: postgresql+psycopg://pim:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@database:5432/pim
+    REDIS_URL: redis://redis:6379/0
+  networks: [private]
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  web:
+    build: {context: ., target: web}
+    environment:
+      PCM_DOMAIN: ${PCM_DOMAIN:?Set PCM_DOMAIN in .env}
+    ports: ["80:8080", "443:8443"]
+    volumes:
+      - ${TLS_CERT_DIR:?Set TLS_CERT_DIR in .env}:/etc/nginx/tls:ro
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [edge, private]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/nginx-health]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      app: {condition: service_healthy}
+    restart: unless-stopped
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: pim
+      POSTGRES_USER: pim
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [private]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U pim -d pim]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:8-alpine
+    command: [redis-server, --appendonly, "yes", --maxmemory, 256mb, --maxmemory-policy, allkeys-lru]
+    volumes: [redis_data:/data]
+    networks: [private]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    command: [python, -m, alembic, upgrade, head]
+    depends_on:
+      database: {condition: service_healthy}
+    restart: "no"
+  app:
+    <<: *app
+    environment:
+      <<: *app-environment
+      RUN_WORKERS: "false"
+    # No host port. Only the reverse proxy can reach the HTTP listener.
+    networks: [private, outbound]
+    volumes: [private_images:/app/.runtime]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+  worker:
+    <<: *app
+    command: [python, -m, app.worker]
+    environment:
+      <<: *app-environment
+      RUN_WORKERS: "true"
+    networks: [private, outbound]
+    volumes: [private_images:/app/.runtime]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, python, -c, "from pathlib import Path; import time; p=Path('/tmp/pcm-worker.heartbeat'); assert p.is_file() and 0 <= time.time()-p.stat().st_mtime < 30"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+networks:
+  edge: {}
+  private: {internal: true}
+  outbound: {}
+volumes:
+  postgres_data:
+  redis_data:
+  private_images:
