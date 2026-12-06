@@ -27,4 +27,4 @@ COPY --from=frontend /frontend/dist ./frontend/dist
 RUN useradd --create-home pim && mkdir -p .runtime/images && chown -R pim:pim /app
 USER pim
 EXPOSE 8000
-CMD ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips '*'"]
+CMD ["sh", "-c", "python -m alembic upgrade head && python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '*'"]

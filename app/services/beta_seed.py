@@ -37,8 +37,9 @@ def seed_closed_beta(db: Session) -> None:
         for membership in db.scalars(select(Membership).where(Membership.user_id == founder.id)):
             membership.role = "owner"
 
-    if db.scalar(select(BetaInviteCode.id).limit(1)) is None:
-        for code, note in STARTER_INVITES:
+    for code, note in STARTER_INVITES:
+        existing = db.scalar(select(BetaInviteCode.id).where(BetaInviteCode.code == code).limit(1))
+        if existing is None:
             db.add(BetaInviteCode(
                 code=code,
                 note=note,
