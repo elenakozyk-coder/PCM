@@ -32,6 +32,6 @@ zxcvbn>=4.4,<5
 tenacity>=9,<10
 alembic>=1.14,<2
 psycopg[binary]>=3.2,<4
-pytest>=8,<10
+pytest>=9.2.0,<10
 
 jsonschema==4.26.0
