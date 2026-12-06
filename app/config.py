@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     ai_free_only: bool = True
     redis_url: SecretStr = SecretStr("")
     billing_enabled: bool = False
+    demo_mode: bool = False
     monobank_token: SecretStr = SecretStr("")
     monobank_test_mode: bool = True
     monobank_recurring_enabled: bool = False

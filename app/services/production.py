@@ -14,9 +14,11 @@ def validate_configuration():
     if not settings.redis_url.get_secret_value():
         raise RuntimeError("REDIS_URL is required in production")
     if not settings.billing_enabled:
-        raise RuntimeError("Production requires BILLING_ENABLED=true; free beta plan switching is local-only")
-    from app.services.monobank_gateway import ready
-    if not ready():
-        raise RuntimeError("MONOBANK_TOKEN is required for production billing")
+        if not settings.demo_mode:
+            raise RuntimeError("Production requires BILLING_ENABLED=true or DEMO_MODE=true")
+    else:
+        from app.services.monobank_gateway import ready
+        if not ready():
+            raise RuntimeError("MONOBANK_TOKEN is required for production billing")
     from app.services.secret_cipher import encryption_key
     encryption_key()
