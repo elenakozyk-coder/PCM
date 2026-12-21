@@ -24,9 +24,14 @@ from test_saas import environment, login, register_user
     ("go to products", "products"), ("show me logs please!", "logs"),
     ("Переключи меня в настройки профиля", "settings"), ("открой подписку", "billing"),
     ("Бібліотека знань", "library"), ("Тарифи", "billing"),
+    ("Відкрий склади", "inventory"), ("Покажи залишки", "inventory"),
 ])
 def test_explicit_local_navigation(message, route):
     assert copilot.resolve_local_command(message) == {"action": "navigate", "route": route}
+
+
+def test_inventory_is_a_supported_copilot_context_route():
+    assert CopilotInput(message="Підсумуй залишки", current_route="inventory").current_route == "inventory"
 
 
 @pytest.mark.parametrize("message", [

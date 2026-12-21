@@ -5,6 +5,7 @@ import { yupResolver } from "@hookform/resolvers/yup";
 import * as yup from "yup";
 import { Spinner } from "./components";
 import { PasswordField } from "./PasswordField";
+import { calculateProductMetrics } from "./financeUtils";
 import type { ProductCard, MarketplaceReadiness } from "./types";
 
 const productSchema = yup.object().shape({
@@ -100,6 +101,8 @@ export function ProductEditorV2({
 
   const watchedAttributes = watch("attributes") ?? [];
   const watchedMarketplaceData = watch("marketplace_data");
+  const watchedPrice = watch("price");
+  const watchedCostPrice = watch("cost_price");
 
   async function submit(data: ProductForm) {
     await onSave({ ...data, image_url: images[0] || undefined });
@@ -138,8 +141,8 @@ export function ProductEditorV2({
   }
 
   return (
-    <form onSubmit={handleSubmit(submit)} className="panel p-6 space-y-6" aria-label="Редактор товару">
-      <div className="flex items-center justify-between">
+    <form onSubmit={handleSubmit(submit)} className="panel p-4 sm:p-6 space-y-6 w-full h-full sm:h-auto sm:max-w-3xl mx-auto" aria-label="Редактор товару">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">
           {product ? `Редагування: ${product.name}` : "Новий товар"}
         </h2>
@@ -163,7 +166,7 @@ export function ProductEditorV2({
         </div>
       </div>
 
-      <div className="flex border-b border-slate-100 dark:border-slate-800 gap-1" role="tablist">
+      <div className="flex overflow-x-auto whitespace-nowrap border-b border-slate-100 dark:border-slate-800 gap-1" role="tablist">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -172,7 +175,7 @@ export function ProductEditorV2({
             aria-selected={activeTab === tab.id}
             aria-controls={`panel-${tab.id}`}
             id={`tab-${tab.id}`}
-            className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
+            className={`shrink-0 flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-t-lg transition-colors ${
               activeTab === tab.id
                 ? "bg-white dark:bg-slate-900 text-brand border-b-2 border-brand -mb-px"
                 : "text-muted hover:text-foreground"
@@ -186,7 +189,7 @@ export function ProductEditorV2({
 
       {/* Basic Tab */}
       <div role="tabpanel" id="panel-basic" aria-labelledby="tab-basic" hidden={activeTab !== "basic"} className="space-y-4 mt-4 animate-fade-in">
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="field-label">
             Назва товару *
             <input {...register("name")} className="input w-full" placeholder="Наприклад: iPhone 15 Pro 128GB" />
@@ -203,7 +206,7 @@ export function ProductEditorV2({
           <textarea {...register("description")} className="input w-full min-h-[100px]" rows={4} placeholder="Детальний опис товару…" />
           {errors.description && <p className="text-red-500 text-xs mt-1">{errors.description.message}</p>}
         </label>
-        <div className="grid sm:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <label className="field-label">
             Ціна (грн) *
             <input {...register("price", { valueAsNumber: true })} type="number" step="0.01" min="0" className="input w-full" />
@@ -225,7 +228,7 @@ export function ProductEditorV2({
             {errors.barcode && <p className="text-red-500 text-xs mt-1">{errors.barcode.message}</p>}
           </label>
         </div>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="field-label">
             Вага (кг)
             <input {...register("weight_kg", { valueAsNumber: true })} type="number" step="0.001" min="0" className="input w-full" placeholder="0.5" />
@@ -236,6 +239,38 @@ export function ProductEditorV2({
             <input {...register("dimensions_cm")} className="input w-full" placeholder="20×15×10" />
             {errors.dimensions_cm && <p className="text-red-500 text-xs mt-1">{errors.dimensions_cm.message}</p>}
           </label>
+        </div>
+
+        {/* Unit economics breakdown (TC-23) */}
+        <div className={`rounded-xl p-4 border ${watchedPrice != null && watchedCostPrice != null && calculateProductMetrics(watchedPrice, watchedCostPrice).isLoss ? "bg-red-50 border-red-200" : "bg-slate-50 border-slate-200"}`}>
+          <h3 className="font-semibold text-sm mb-3">Юніт-економіка</h3>
+          {watchedPrice != null && watchedCostPrice != null ? (
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted">Прибуток</span>
+                <span className={`font-mono font-semibold ${calculateProductMetrics(watchedPrice, watchedCostPrice).isLoss ? "text-red-600" : "text-emerald-600"}`}>
+                  {calculateProductMetrics(watchedPrice, watchedCostPrice).formattedProfit}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Маржа (%)</span>
+                <span className="font-mono font-semibold">{calculateProductMetrics(watchedPrice, watchedCostPrice).formattedMargin}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Націнка (%)</span>
+                <span className="font-mono font-semibold">{calculateProductMetrics(watchedPrice, watchedCostPrice).formattedMarkup}</span>
+              </div>
+              {calculateProductMetrics(watchedPrice, watchedCostPrice).isLoss && (
+                <div className="bg-red-100 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded p-2 mt-2">
+                  <span className="text-red-700 dark:text-red-300 text-xs font-semibold">
+                    ⚠ Увага: від’ємна маржа (продаж у збиток)
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-muted">Введіть ціну та собівартість для розрахунку маржі.</p>
+          )}
         </div>
       </div>
 
@@ -302,7 +337,7 @@ export function ProductEditorV2({
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
           {(["rozetka", "prom", "epicentr"] as const).map((mp) => (
             <details key={mp} className="panel p-4">
               <summary className="font-medium flex items-center gap-2 cursor-pointer">

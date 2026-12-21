@@ -1,14 +1,31 @@
-import { ImageIcon, Pencil, Package } from "lucide-react";
+import { ImageIcon, Pencil } from "lucide-react";
 import { Status, MarketplaceChip } from "./components";
 import { originLabels } from "./demoCatalog";
+import { useProductImage } from "./useProductImage";
+import { calculateProductMetrics } from "./financeUtils";
+import { formatUAH } from "./formatters";
+import { toProduct } from "./pcmProduct";
+import { ValidationIssues } from "./ValidationIssues";
+import { validateProductForMarketplaces } from "./validateProductForMarketplaces";
+import { latestSyncResults, MARKETPLACE_LABELS, syncStatusLabels } from "./marketplaceSyncService";
+
+function CardCover({ card }: { card: Card }) {
+  const url = useProductImage(card.image_urls[0] || card.image_url, card.id);
+  if (!url) return <ImageIcon size={36} className="text-muted" />;
+  const cover = card.image_urls[0] || card.image_url;
+  return <img src={url} alt={cover && card.image_metadata?.[cover]?.altText || card.title}
+    loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />;
+}
 import { getMarketplaceReadiness, getAllCategories } from "./categorySchemas";
-import type { Card, MarketplaceReadiness } from "./types";
+import type { Card, MarketplaceReadiness, ValidationIssue } from "./types";
 
 export function ProductCards({
   cards,
   selected,
   onSelect,
   onEdit,
+  onPhoto,
+  onIssue,
   canEdit,
   demo = false,
 }: {
@@ -16,6 +33,8 @@ export function ProductCards({
   selected: Set<string>;
   onSelect: (card: Card) => void;
   onEdit: (card: Card) => void;
+  onPhoto?: (card: Card) => void;
+  onIssue?: (card: Card, issue: ValidationIssue) => void;
   canEdit: boolean;
   demo?: boolean;
 }) {
@@ -48,10 +67,14 @@ export function ProductCards({
       {cards.map((card) => {
         const readiness = computeReadiness(card);
         const enabledMarketplaces = Object.keys(readiness);
+        const product = toProduct(card);
+        const economics = calculateProductMetrics(product.price, product.costPrice);
+        const issues = validateProductForMarketplaces(product);
+        const sync = demo ? [] : [...latestSyncResults(card.workspace_id, card.id, card.version)];
         return (
           <article
             key={card.id}
-            className={`catalog-card ${selected.has(card.id) && !demo ? "selected" : ""}`}
+              className={`catalog-card flex h-full min-w-0 flex-col ${selected.has(card.id) && !demo ? "selected" : ""}`}
           >
             <div className="catalog-card-visual h-[164px] min-h-[164px]">
               {!demo && (
@@ -62,28 +85,20 @@ export function ProductCards({
                   onChange={() => onSelect(card)}
                 />
               )}
-              {card.image_url || card.image_urls[0] ? (
-                <img
-                  src={card.image_url || card.image_urls[0]}
-                  alt={card.title}
-                  loading="lazy"
-                  onError={(event) => {
-                    event.currentTarget.hidden = true;
-                  }}
-                />
-              ) : (
-                <ImageIcon size={36} className="text-muted" />
-              )}
+              {!product.images.length && !demo && canEdit && onPhoto ? (
+                <button type="button" className="flex h-full w-full flex-col items-center justify-center gap-2 text-sm text-muted"
+                  onClick={() => onPhoto(card)}><ImageIcon size={36} /> Без фото · Додати</button>
+              ) : <CardCover card={card} />}
             </div>
             <div className="catalog-card-body">
               <div className="flex justify-between items-center gap-2">
-                <span className="text-[9px] font-mono text-muted">
+                <span className="min-w-0 max-w-[140px] truncate text-[11px] font-mono text-muted" title={card.sku}>
                   {card.sku}
                 </span>
                 <Status value={card.status} />
               </div>
-              <h3>{card.title}</h3>
-              <p className="text-[10px] text-muted mt-1">
+              <h3 className="line-clamp-2 min-h-[2.5rem] break-words" title={card.title}>{card.title}</h3>
+              <p className="max-w-[140px] truncate text-[10px] text-muted mt-1" title={card.category}>
                 {card.category || "Без категорії"} ·{" "}
                 {originLabels[card.origin || "unknown"] || "Не визначено"}
               </p>
@@ -94,30 +109,30 @@ export function ProductCards({
                   ))}
                 </div>
               )}
+              {sync.length > 0 && <ul className="mt-2 flex flex-wrap gap-1 text-[10px]">
+                {sync.map(([channel, { mode, status }]) => <li key={channel}
+                  className={`max-w-[140px] truncate rounded-md border px-2 py-1 ${status === "synced" ? "text-brand" : "text-amber-700 dark:text-amber-200"}`}
+                  title={`${MARKETPLACE_LABELS[channel]} · ${syncStatusLabels[status]}`}>
+                  {MARKETPLACE_LABELS[channel]} · {syncStatusLabels[status]}{mode === "sandbox" ? " · тест" : ""}
+                </li>)}
+              </ul>}
               <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
-                <div className="mb-2 text-[9px] font-bold uppercase tracking-wider text-muted">ОСНОВНА ІНФОРМАЦІЯ</div>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                  <div><dt className="text-muted">Назва</dt><dd className="truncate font-medium">{card.title}</dd></div>
-                  <div><dt className="text-muted">SKU</dt><dd className="font-mono">{card.sku}</dd></div>
-                  <div><dt className="text-muted">Ціна</dt><dd className="font-semibold">{card.price == null ? "—" : `${Number(card.price).toLocaleString("uk-UA")} ${card.currency}`}</dd></div>
-                  <div><dt className="text-muted">Собівартість</dt><dd>{card.cost_price == null ? "—" : `${Number(card.cost_price).toLocaleString("uk-UA")} ${card.currency}`}</dd></div>
-                  <div><dt className="text-muted">Маржа</dt><dd>{card.price != null && card.cost_price != null ? `${(Number(card.price) - Number(card.cost_price)).toLocaleString("uk-UA")} ${card.currency}` : "—"}</dd></div>
+                  <div><dt className="text-muted">Собівартість</dt><dd>{formatUAH(product.costPrice)}</dd></div>
+                  <div><dt className="text-muted">Маржа</dt><dd>{economics.formattedMargin}</dd></div>
                   <div><dt className="text-muted">Залишок</dt><dd>{card.stock ?? "—"}</dd></div>
                 </dl>
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {(["PROM", "RZK", "SHEETS", "EXCEL"] as const).map((channel) => (
-                  <span key={channel} className="rounded-md border border-slate-200 px-2 py-1 text-[9px] font-bold text-muted dark:border-slate-700">{channel}</span>
-                ))}
-              </div>
+              {!demo && canEdit && onIssue && issues.length > 0 && (
+                <details className="mt-3 text-xs">
+                  <summary className="cursor-pointer text-amber-700 dark:text-amber-300">Перевірка маркетплейсів · {issues.length}</summary>
+                  <ValidationIssues issues={issues} onSelect={(issue) => onIssue(card, issue)} />
+                </details>
+              )}
               <div className="mt-4 flex items-end justify-between gap-2">
                 <span className="catalog-card-price">
-                  {card.price === null
-                    ? "—"
-                    : Number(card.price).toLocaleString("uk-UA", {
-                        maximumFractionDigits: 2,
-                      })}
-                  <small>{card.currency}</small>
+                  {card.currency === "UAH" ? formatUAH(card.price == null ? null : product.price)
+                    : card.price == null ? "—" : `${product.price.toLocaleString("uk-UA")} ${card.currency}`}
                 </span>
                 {!demo && (
                   <button

@@ -24,7 +24,8 @@ from app.services.ai.product_generation_provider import generate_product, is_con
 from app.services.integrations.ai_product_mapping import to_pim_draft
 from app.services.product_assets import PRIVATE_DIR, get_asset, url
 from app.services.rbac import write_workspace
-from app.services.saas_core import card_data, lock_workspace
+from app.services.saas_core import card_data, lock_workspace, log_card, selected_cards
+from app.services.rbac import require_permission, role_for
 from app.services.security import current_user, fail, rate_limit, ready_workspace
 from uuid import uuid4
 
@@ -241,51 +242,42 @@ def cancel_magic(action_id: str, workspace: Workspace = Depends(write_workspace)
 # ===== Bulk Operations =====
 
 @router.patch("/products/bulk")
+@router.patch("/products/batch/actions/status")
 def bulk_update_products(
     payload: BulkUpdateInput,
     workspace: Workspace = Depends(write_workspace),
     user: User = Depends(current_user),
     db: Session = Depends(get_db)
 ):
-    """Bulk update multiple products atomically."""
     rate_limit(db, "bulk-update:" + workspace.id, 10, 3600)
     lock_workspace(db, workspace)
-    
-    updated = []
-    errors = []
-    
-    for update_item in payload.updates:
-        card_id = update_item.pop("id", None)
-        if not card_id:
-            errors.append({"error": "Missing id", "data": update_item})
-            continue
-        
-        card = db.scalar(select(Card).where(Card.id == card_id, Card.workspace_id == workspace.id))
-        if not card:
-            errors.append({"id": card_id, "error": "Product not found"})
-            continue
-        
-        try:
-            # Validate version for optimistic locking
-            if "version" in update_item and update_item["version"] != card.version:
-                errors.append({"id": card_id, "error": "Version conflict. Refresh and try again."})
-                continue
-            
-            # Apply updates
-            for key, value in update_item.items():
-                if key == "version":
-                    continue
-                if hasattr(card, key):
-                    setattr(card, key, value)
-            
-            card.updated_at = datetime.now(UTC).replace(tzinfo=None)
-            card.version += 1
-            updated.append(card_data(card))
-        except Exception as e:
-            errors.append({"id": card_id, "error": str(e)})
-    
+    updates = {item.id: item for item in payload.updates}
+    if len(updates) != len(payload.updates):
+        fail(422, "Кожен товар можна вказати лише один раз")
+    cards = selected_cards(db, workspace.id, list(updates))
+    if any(card.version != updates[card.id].version for card in cards):
+        fail(409, "Один із вибраних товарів уже змінено. Оновіть каталог")
+    role = role_for(db, workspace, user)
+    for card in cards:
+        changes = updates[card.id].model_dump(exclude={"id", "version"}, exclude_unset=True)
+        if role == "content_editor" and not set(changes) <= {"title", "description", "category", "attributes", "tags"}:
+            fail(403, "Редактор контенту може змінювати лише вміст картки")
+        if "status" in changes:
+            require_permission(db, workspace, user, "products:review")
+            if changes["status"] not in {"confirmed", "pending_review", "draft", "archived", "approved", "published"}:
+                fail(422, "Невідомий статус товару")
+            if changes["status"] in {"confirmed", "approved", "published"} and not (changes.get("description", card.description) or "").strip():
+                fail(422, "Перед активацією заповніть опис кожного товару")
+        if "tags" in changes:
+            changes["seo_tags"] = changes.pop("tags") or []
+        for key, value in changes.items():
+            if value is None and key != "price":
+                fail(422, "Укажіть значення для змінюваного поля")
+            setattr(card, key, value)
+        card.version += 1
+        log_card(db, card, "catalog", "success", "Застосовано групові зміни")
     db.commit()
-    return {"updated": updated, "errors": errors, "updated_count": len(updated), "error_count": len(errors)}
+    return {"updated": [card_data(card) for card in cards], "errors": [], "updated_count": len(cards), "error_count": 0}
 
 
 # ===== Extended Product List with Marketplace Readiness =====

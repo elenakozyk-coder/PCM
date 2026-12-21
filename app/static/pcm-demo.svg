@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220" viewBox="0 0 320 220">
+  <view id="earbuds" viewBox="0 0 320 220"/>
+  <view id="powerbank" viewBox="320 0 320 220"/>
+  <view id="coffee" viewBox="640 0 320 220"/>
+  <view id="backpack" viewBox="960 0 320 220"/>
+  <view id="lamp" viewBox="1280 0 320 220"/>
+  <defs>
+    <linearGradient id="light" x2="0" y2="1"><stop stop-color="#f0f8f5"/><stop offset="1" stop-color="#dae8e2"/></linearGradient>
+    <g id="base"><rect width="320" height="220" rx="12" fill="url(#light)"/><ellipse cx="160" cy="184" rx="93" ry="12" fill="#1e453a26"/></g>
+  </defs>
+  <g><use href="#base"/><rect x="78" y="110" width="164" height="65" rx="25" fill="#1c2d38"/><path d="M82 136h156" stroke="#5e7786" stroke-width="2"/><circle cx="160" cy="153" r="4" fill="#33d6a3"/>
+    <path d="M100 76a19 19 0 1 1 26 17v27h-12V88a18 18 0 0 1-14-12m120 0a19 19 0 1 0-26 17v27h12V88a18 18 0 0 0 14-12" fill="#355264"/></g>
+  <g transform="translate(320)"><use href="#base"/><rect x="105" y="27" width="110" height="149" rx="14" fill="#273845"/><rect x="123" y="47" width="74" height="33" rx="6" fill="#455f69"/><path d="M146 63h28m-14-8v16" stroke="#7ce9ce" stroke-width="3"/><path d="M120 95v59m12-59v59m12-59v59m12-59v59m12-59v59m12-59v59m12-59v59" stroke="#405767" stroke-width="2"/></g>
+  <g transform="translate(640)"><use href="#base"/><path d="M97 72V48h124v26h-29v98H96v-14h87V74Z" fill="#3d4856"/><rect x="91" y="48" width="134" height="16" rx="7" fill="#263443"/><path d="M116 112h52l11 37q2 16-16 16h-43q-15 0-12-16Z" fill="#a0b9c1"/><path d="M109 145h68q5 20-15 20h-42q-14 0-11-20Z" fill="#75503b"/><path d="M172 118h10q17 0 13 24-2 10-14 9" fill="none" stroke="#3d4856" stroke-width="7"/></g>
+  <g transform="translate(960)"><use href="#base"/><path d="M136 52V41q0-15 24-15t24 15v11" fill="none" stroke="#2e3e4e" stroke-width="9"/><path d="M101 88q0-41 58-41t60 41v65q0 24-24 24h-70q-24 0-24-24Z" fill="#46786b"/><rect x="115" y="112" width="90" height="49" rx="12" fill="#31594f"/><path d="M122 124h76M110 89q0-30 49-30t49 30" stroke="#a8ccc0" stroke-width="3" fill="none"/></g>
+  <g transform="translate(1280)"><use href="#base"/><path d="M151 169h66m-34-3V94l-43-43" stroke="#455865" stroke-width="11" stroke-linecap="round" fill="none"/><path d="m132 47 33 30-60 50q-26-32 27-80" fill="#e8a24a"/><ellipse cx="133" cy="109" rx="38" ry="10" fill="#fde8bd" transform="rotate(-39 133 109)"/></g>
+</svg>

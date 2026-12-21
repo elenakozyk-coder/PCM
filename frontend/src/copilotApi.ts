@@ -1,13 +1,14 @@
 import { json, request, workspacePath } from "./api";
 import type { Route } from "./types";
 
-type CopilotRoute = Exclude<Route, "verify-email" | "worker">;
+type CopilotRoute = Exclude<Route, "dashboard" | "not-found" | "worker">;
 
 export const routeLabels: Record<CopilotRoute, string> = {
   admin: "Кабінет керування",
   integrations: "Інтеграції",
   achievements: "Досягнення",
   products: "Каталог товарів",
+  inventory: "Склади та залишки",
   billing: "Тариф і підписка",
   settings: "Налаштування",
   logs: "Журнал операцій",
@@ -87,13 +88,14 @@ export async function sendCopilotCommand(
   message: string,
   currentRoute: Route,
   signal: AbortSignal,
+  localOnly = false,
 ) {
   const result = await request<unknown>(
     workspacePath(workspaceId, "/copilot"),
     {
-      ...json("POST", { message: message.trim(), current_route: currentRoute }),
+      ...json("POST", { message: message.trim(), current_route: currentRoute, ...(localOnly ? { local_only: true } : {}) }),
       signal,
     },
   );
-  return parseCopilotResult(result);
+  return localOnly && result === null ? null : parseCopilotResult(result);
 }

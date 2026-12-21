@@ -26,12 +26,15 @@ import {
   sendCopilotCommand,
   type CopilotCapabilities,
 } from "./copilotApi";
+import { answerCatalogQuestion } from "./aiAutofillOrchestrator";
+import { useOpenRouter } from "./OpenRouterContext";
+import { usePermissions } from "./usePermissions";
 import type { Route, User, Workspace } from "./types";
 
 type Message = {
   role: "user" | "assistant";
   text: string;
-  source?: "local" | "claude";
+  source?: "local" | "claude" | "openrouter";
 };
 const welcome: Message = {
   role: "assistant",
@@ -61,6 +64,8 @@ export function Copilot({
   onNavigate: (route: Route) => void;
   onWorkspace: (opener: HTMLElement | null) => void;
 }) {
+  const ai = useOpenRouter();
+  const liveAi = ai.ready && usePermissions(workspace).canEditContent;
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([welcome]);
@@ -195,9 +200,13 @@ export function Copilot({
       const result = await sendCopilotCommand(
         workspace.id,
         text,
-        route,
+        ["products", "inventory", "billing", "library", "settings", "logs", "achievements"].includes(route) ? route : "products",
         controller.signal,
+        true,
       );
+      const answer = !result && liveAi ? await answerCatalogQuestion(text, {
+        connection: ai.getConnection(), signal: controller.signal,
+      }) : null;
       if (controller.signal.aborted || id !== requestId.current) return;
       if (window.location.hash !== startedHash) {
         cancel(true);
@@ -213,7 +222,12 @@ export function Copilot({
         });
         return;
       }
-      if (result.action === "navigate") {
+      if (!result) {
+        append({
+          role: "assistant", source: answer ? "openrouter" : "local",
+          text: answer?.value ?? "Цю команду не розпізнано. Оберіть швидку дію або напишіть «Допомога».",
+        });
+      } else if (result.action === "navigate") {
         append({
           role: "assistant",
           source: result.source,
@@ -304,17 +318,17 @@ export function Copilot({
                     className="text-xs font-semibold text-brand flex gap-2 items-center"
                     role="status"
                   >
-                    {capabilities.mode === "local" ? (
+                    {!liveAi ? (
                       <ShieldCheck size={14} />
                     ) : (
                       <Sparkles size={14} />
                     )}
-                    {capabilities.mode === "local"
+                    {!liveAi
                       ? "Швидкі команди · без AI"
-                      : "Швидкі команди + Claude"}
+                      : "Швидкі команди та OpenRouter"}
                   </p>
                   <p className="text-[11px] leading-5 text-muted mt-2">
-                    {capabilities.message}
+                    {liveAi ? "OpenRouter відповідає на запитання про товари та каталог." : "Оберіть швидку дію для переходу до розділу."}
                   </p>
                   <div
                     className="grid grid-cols-2 gap-2 mt-3"
@@ -362,7 +376,7 @@ export function Copilot({
                   <span className="block text-[9px] text-muted mt-1.5">
                     {item.source === "local"
                       ? "Швидка команда"
-                      : "Відповідь Claude"}
+                      : "Відповідь OpenRouter"}
                   </span>
                 )}
               </div>

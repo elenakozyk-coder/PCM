@@ -79,7 +79,7 @@ async def send_verification_email(email: str, token: str, name: str, code: str =
     import smtplib
     import ssl
     
-    verify_url = f"{settings.public_url.rstrip('/')}/verify?token={token}"
+    verify_url = f"{settings.public_url.rstrip('/')}/#/verify-email?token={token}"
     
     message = EmailMessage()
     message["Subject"] = "SKU PRIM — підтвердження email"
@@ -112,7 +112,7 @@ def create_password_reset_token(db: Session, user_id: str, email: str) -> str:
         email=email,
         digest=digest(token),
         payload={"user_id": user_id},
-        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1),
+        expires_at=datetime.now(UTC).replace(tzinfo=None) + timedelta(minutes=15),
     )
     db.add(challenge)
     db.commit()

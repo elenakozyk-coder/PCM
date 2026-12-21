@@ -16,15 +16,6 @@ export type OpenRouterTestResult = {
   message: string;
 };
 
-export const OPENROUTER_PRESET_MODELS = [
-  { id: "openrouter/free", label: "openrouter/free (Автовибір безкоштовної)" },
-  { id: "google/gemini-2.0-flash-exp:free", label: "Gemini 2.0 Flash (Free)" },
-  { id: "qwen/qwen2.5-vl-72b-instruct:free", label: "Qwen 2.5 VL 72B (Free)" },
-  { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash (Vision)" },
-  { id: "openai/gpt-4o-mini", label: "GPT-4o mini (Vision)" },
-  { id: "anthropic/claude-3.5-sonnet", label: "Claude 3.5 Sonnet (Vision)" },
-] as const;
-
 export const openrouterPath = (workspaceId: string, suffix = "") =>
   workspacePath(workspaceId, "/integrations/openrouter" + suffix);
 

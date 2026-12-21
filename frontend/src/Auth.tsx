@@ -1,24 +1,34 @@
-import { useEffect, useRef, useState } from "react";
-import { Apple, ArrowRight, Boxes, Check, ShieldCheck, Sparkles } from "lucide-react";
-import { json, request } from "./api";
-import { Spinner } from "./components";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { ArrowRight, Boxes, ClipboardCheck, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
+import { ApiError, request } from "./api";
+import { Modal, Spinner } from "./components";
 import { useAuth } from "./AuthContext";
 import { LoginForm as LoginFormV2 } from "./LoginFormV2";
 import { RegisterForm as RegisterFormV2 } from "./RegisterFormV2";
+import { clearRecord, recordFailedAttempt, recordServerLock } from "./loginSecurity";
+import { OAuthSandbox } from "./OAuthSandbox";
+import { googleErrorMessage, startOAuth, type GoogleRegistrationContext, type OAuthCapabilities, type OAuthProvider } from "./oauthService";
 
-export function Auth() {
-  const { login, register, guest } = useAuth();
-  const [mode, setMode] = useState(
-    location.pathname === "/register" ? "register" : "login",
-  );
-  const [capabilities, setCapabilities] = useState({
+export function Auth({ allowBetaFeatures = true }: { allowBetaFeatures?: boolean }) {
+  const { login, register, guest, acceptSession } = useAuth();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const mode = pathname === "/register" ? "register" : "login";
+  const [capabilities, setCapabilities] = useState<OAuthCapabilities>({
     google: false,
     apple: false,
     guest: true,
+    oauth_sandbox: false,
+    email: false,
+    email_verification_required: true,
   });
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState(true);
+  const [sandbox, setSandbox] = useState<OAuthProvider>();
+  const [googleRegistration, setGoogleRegistration] = useState(false);
   const operation = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => googleErrorMessage(new URLSearchParams(search).get("google_error")));
   useEffect(() => {
     const controller = new AbortController();
     request<typeof capabilities>("/auth/capabilities")
@@ -27,21 +37,15 @@ export function Auth() {
       })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCapabilitiesLoading(false);
       });
     return () => controller.abort();
   }, []);
-  useEffect(() => {
-    const changed = () => {
-      setMode(location.pathname === "/register" ? "register" : "login");
-      setError("");
-    };
-    window.addEventListener("popstate", changed);
-    return () => window.removeEventListener("popstate", changed);
-  }, []);
   function switchMode(next: "login" | "register") {
     if (operation.current) return;
-    history.pushState(null, "", "/" + next);
-    setMode(next);
+    navigate(`/${next}`);
     setError("");
   }
   async function act(action: () => Promise<void>) {
@@ -58,22 +62,39 @@ export function Auth() {
       setBusy(false);
     }
   }
-  function startOAuth(provider: "google" | "apple") {
-    return act(async () => {
-      const { url } = await request<{ url: string }>(
-        `/auth/${provider}/start`,
-        json("POST", {
-          workspace_name: "Мій робочий простір",
-          account_type: "FOP",
-        }),
-      );
-      location.assign(url);
+  async function signIn(email: string, password: string) {
+    await act(async () => {
+      try {
+        await login(email, password);
+        clearRecord(email);
+      } catch (cause) {
+        if (cause instanceof ApiError) {
+          if (cause.status === 401) recordFailedAttempt(email);
+          if (cause.status === 429) {
+            const until = Date.parse(cause.metadata.locked_until || "");
+            recordServerLock(email, Number.isFinite(until) ? until : Date.now() + 5 * 60_000);
+          }
+        }
+        throw cause;
+      }
     });
   }
-  const unavailableProviders = [
-    capabilities.google ? null : "Google",
-    capabilities.apple ? null : "Apple",
-  ].filter(Boolean).join(" і ");
+
+  function oauth(provider: OAuthProvider) {
+    if (capabilitiesLoading || operation.current) return;
+    setError("");
+    if (capabilities[provider]) {
+      if (provider === "google" && mode === "register") {
+        setGoogleRegistration(true);
+      } else {
+        void act(() => startOAuth(provider));
+      }
+    } else if (allowBetaFeatures && capabilities.oauth_sandbox) {
+      setSandbox(provider);
+    } else {
+      setError("Цей спосіб входу ще не налаштовано");
+    }
+  }
 
   return (
     <main className="auth-page">
@@ -83,54 +104,29 @@ export function Auth() {
             <Boxes size={22} />
           </span>{" "}
           PCM Enterprise
-          <span className="text-xs font-normal opacity-60 ml-2">WORKSPACE</span>
         </div>
-        <div className="my-auto py-16">
-          <div className="inline-flex gap-2 items-center rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-xs">
-            <span className="w-1.5 h-1.5 bg-emerald-300 rounded-full" /> Від
-            фото до маркетплейсу
-          </div>
-          <h1 className="text-5xl xl:text-6xl font-semibold leading-[1.12] tracking-tight mt-8">
-            Менше рутини.
-            <br />
-            <span className="text-emerald-300">Більше продажів.</span>
+        <div className="my-auto py-4 lg:py-12">
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight lg:text-5xl">
+            Єдиний центр керування товарами для Rozetka, Prom.ua та Monomarket
           </h1>
-          <p className="mt-6 text-emerald-50/65 leading-8 max-w-md">
-            Один простір для товарів, AI-контенту та синхронізації. Зосередьтеся
-            на асортименті — каталог під контролем.
+          <p className="mt-3 max-w-md text-sm leading-6 text-emerald-50/80 lg:mt-6 lg:text-base">
+            Систематизуйте каталог, контролюйте маржу та готуйте картки до продажу без хаосу в таблицях.
           </p>
-          <div className="auth-preview mt-12">
-            <div className="flex justify-between border-b border-white/10 pb-4 text-xs text-white/50">
-              <span>ВАШ КАТАЛОГ</span>
-              <span className="flex gap-1 items-center text-emerald-300">
-                <ShieldCheck size={13} /> Ізольовані простори
-              </span>
-            </div>
-            {[
-              ["Картка товару", "Перевірено"],
-              ["Описи й атрибути", "Підготовлено AI"],
-              ["Excel · Sheets · Prom", "Готово до експорту"],
-            ].map(([a, b], i) => (
-              <div
-                key={a}
-                className="flex items-center gap-3 py-4 border-b last:border-0 border-white/5"
-              >
-                <span className="rounded-lg bg-white/10 w-10 h-10 grid place-items-center text-emerald-200">
-                  {i === 1 ? <Sparkles size={17} /> : <Check size={17} />}
-                </span>
-                <span className="text-sm">{a}</span>
-                <span className="ml-auto text-[11px] text-emerald-200/80">
-                  {b}
-                </span>
+          <div className="mt-8 hidden space-y-4 lg:block">
+            {([
+              [TrendingUp, "Контроль маржі та залишків", "Прибуток, націнка та облік SKU в реальному часі."],
+              [ClipboardCheck, "Перевірка карток для маркетплейсів", "Автоматична перевірка фото, характеристик і цін."],
+              [ShieldCheck, "Командна робота з розмежуванням прав", "Шість ролей від власника до пакувальника й спостерігача."],
+            ] as const).map(([Icon, title, description]) => (
+              <div key={title} className="flex items-center gap-3">
+                <Icon className="shrink-0 text-emerald-300" size={22} />
+                <div><h2 className="text-sm font-semibold">{title}</h2><p className="text-xs text-emerald-50/70">{description}</p></div>
               </div>
             ))}
           </div>
         </div>
-        <p className="text-xs text-emerald-50/40">
-          PCM Enterprise · Розумний каталог починається тут
-        </p>
       </section>
-      <section className="flex items-center justify-center px-6 py-12">
+      <section className="flex items-center justify-center px-4 py-6 sm:px-6 lg:py-12">
         <div className="w-full max-w-md">
           <div className="section-kicker">ВАШ РОБОЧИЙ ПРОСТІР</div>
           <h1 className="text-3xl font-semibold tracking-tight mt-3">
@@ -139,7 +135,7 @@ export function Auth() {
           <p className="text-sm text-muted mt-3 mb-7">
             {mode === "register"
               ? "Зберігайте товари, налаштування та історію у власному просторі."
-              : "Увійдіть за email і паролем, щоб продовжити роботу."}
+              : "Увійдіть до свого акаунту, щоб продовжити роботу."}
           </p>
           <div
             className="flex gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 mb-6"
@@ -167,22 +163,34 @@ export function Auth() {
           {mode === "register" ? (
             <RegisterFormV2
               busy={busy}
+              oauthBusy={capabilitiesLoading}
               onError={setError}
+              onOAuth={oauth}
+              emailVerificationRequired={capabilities.email_verification_required}
               onSubmit={(input) => act(() => register(input))}
             />
           ) : (
             <LoginFormV2
               busy={busy}
+              oauthBusy={capabilitiesLoading}
               onError={setError}
-              onSubmit={(email, password) => act(() => login(email, password))}
+              onOAuth={oauth}
+              onSubmit={signIn}
             />
           )}
-          {error && (
+          {!capabilitiesLoading && !capabilities.google && (
+            <p className="text-xs text-muted mt-3">
+              {allowBetaFeatures && capabilities.oauth_sandbox
+                ? "Google доступний у тестовому режимі. Справжній вхід очікує підключення."
+                : "Підключення Google поки недоступне."}
+            </p>
+          )}
+          {error && !googleRegistration && (
             <p className="error-banner mt-4" role="alert">
               {error}
             </p>
           )}
-          {capabilities.guest && (
+          {allowBetaFeatures && capabilities.guest && (
             <div className="mt-6 border-t border-slate-200 dark:border-slate-800 pt-5">
               <button
                 type="button"
@@ -204,6 +212,57 @@ export function Auth() {
           </p>
         </div>
       </section>
+      {googleRegistration && <GoogleRegistration
+        busy={busy}
+        error={error}
+        onClose={() => { setGoogleRegistration(false); setError(""); }}
+        onContinue={(context) => act(() => startOAuth("google", context))}
+      />}
+      {sandbox && <OAuthSandbox provider={sandbox} onClose={() => setSandbox(undefined)} onSession={(session) => {
+        acceptSession(session);
+        setSandbox(undefined);
+        navigate("/dashboard");
+      }} />}
     </main>
   );
+}
+
+function GoogleRegistration({ busy, error, onClose, onContinue }: {
+  busy: boolean;
+  error: string;
+  onClose: () => void;
+  onContinue: (context: GoogleRegistrationContext) => Promise<void>;
+}) {
+  const [accountType, setAccountType] = useState<GoogleRegistrationContext["account_type"]>("FOP");
+  const [workspaceName, setWorkspaceName] = useState("Мій робочий простір");
+  const [consent, setConsent] = useState(false);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!consent || workspaceName.trim().length < 2) return;
+    void onContinue({ account_type: accountType, workspace_name: workspaceName.trim(), accepted_terms: true });
+  }
+  return <Modal title="Реєстрація через Google" busy={busy} onClose={onClose}>
+    <form className="space-y-4" onSubmit={submit}>
+      <p className="text-sm text-muted">Виберіть тип акаунту й назву простору. Ім’я та електронну пошту отримаємо з вашого Google-акаунту.</p>
+      <fieldset disabled={busy} className="space-y-4">
+        <label className="field-label">Тип акаунту
+          <select className="input" value={accountType} onChange={(event) => setAccountType(event.target.value as GoogleRegistrationContext["account_type"])}>
+            <option value="FOP">ФОП</option>
+            <option value="Company">Компанія</option>
+          </select>
+        </label>
+        <label className="field-label">Назва простору
+          <input className="input" value={workspaceName} minLength={2} maxLength={100} required onChange={(event) => setWorkspaceName(event.target.value)} />
+        </label>
+        <label className="flex items-start gap-3 text-xs text-muted">
+          <input type="checkbox" checked={consent} required onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
+          Я погоджуюся з правилами використання та обробкою даних
+        </label>
+        {error && <p className="error-banner" role="alert">{error}</p>}
+        <button type="submit" className="btn-primary w-full justify-center" disabled={!consent || workspaceName.trim().length < 2}>
+          {busy && <Spinner />} Продовжити з Google
+        </button>
+      </fieldset>
+    </form>
+  </Modal>;
 }

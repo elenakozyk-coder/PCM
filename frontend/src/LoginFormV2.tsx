@@ -1,63 +1,60 @@
-import { useState, type FormEvent } from "react";
-import { LogIn, Mail, Apple } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { LogIn } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Spinner } from "./components";
 import { PasswordField, passwordError } from "./PasswordField";
 import { PasswordStrength } from "./PasswordStrength";
-import { request, json } from "./api";
+import { OAuthButtons } from "./OAuthButtons";
+import type { OAuthProvider } from "./oauthService";
+import { formatRemaining, remainingLockSeconds } from "./loginSecurity";
+import { PCM_STORAGE_KEYS } from "./storageKeys";
 
 export function LoginForm({
   busy,
+  oauthBusy = false,
   onSubmit,
   onError,
+  onOAuth,
   emailVerified,
   onResendVerification,
 }: {
   busy: boolean;
+  oauthBusy?: boolean;
   onSubmit: (email: string, password: string) => Promise<void>;
   onError: (error: string) => void;
+  onOAuth: (provider: OAuthProvider) => void;
   emailVerified?: boolean;
   onResendVerification?: () => Promise<void>;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [oauthBusy, setOAuthBusy] = useState(false);
+  const [, setTick] = useState(0);
+  const remaining = remainingLockSeconds(email);
+  useEffect(() => {
+    const refresh = () => setTick((value) => value + 1);
+    const storage = (event: StorageEvent) => {
+      if (!event.key || event.key === PCM_STORAGE_KEYS.LOGIN_THROTTLE) refresh();
+    };
+    window.addEventListener("storage", storage);
+    const interval = remaining > 0 ? window.setInterval(refresh, 1000) : undefined;
+    return () => {
+      window.removeEventListener("storage", storage);
+      window.clearInterval(interval);
+    };
+  }, [remaining > 0]);
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || remainingLockSeconds(email)) return;
     const error = passwordError(password);
     if (error) return onError(error);
     await onSubmit(email.trim(), password);
-  }
-  async function startGoogle() {
-    setOAuthBusy(true);
-    try {
-      const data = await request<{ url: string }>(
-        "/auth/google/start",
-        json("POST", { workspace_name: "Мій робочий простір", account_type: "FOP" }),
-      );
-      location.assign(data.url);
-    } catch (e) {
-      setOAuthBusy(false);
-      onError((e as Error).message || "Не вдалося відкрити Google");
-    }
-  }
-  async function startApple() {
-    setOAuthBusy(true);
-    try {
-      const data = await request<{ url: string }>(
-        "/auth/apple/start",
-        json("POST", { workspace_name: "Мій робочий простір", account_type: "FOP" }),
-      );
-      location.assign(data.url);
-    } catch (e) {
-      setOAuthBusy(false);
-      onError((e as Error).message || "Не вдалося відкрити Apple");
-    }
+    setTick((value) => value + 1);
   }
   return (
     <form onSubmit={submit} aria-label="Вхід до акаунту">
       <fieldset disabled={busy} className="space-y-4">
         <label className="field-label">
-          Email
+          Електронна пошта
           <input
             className="input w-full"
             type="email"
@@ -83,6 +80,7 @@ export function LoginForm({
           }}
           autoComplete="current-password"
         />
+        <Link to="/forgot-password" className="inline-block text-sm text-brand underline">Забули пароль?</Link>
         {!emailVerified && onResendVerification && (
           <button
             type="button"
@@ -98,15 +96,11 @@ export function LoginForm({
           <span className="text-xs text-muted">або увійти через</span>
           <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
         </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <button type="button" disabled={busy || oauthBusy} onClick={startGoogle} className="btn-secondary w-full justify-center py-3">
-            {oauthBusy ? <Spinner size={16} /> : <Mail size={17} className="mr-2" />}Продовжити з Google
-          </button>
-          <button type="button" disabled={busy || oauthBusy} onClick={startApple} className="btn-secondary w-full justify-center py-3">
-            {oauthBusy ? <Spinner size={16} /> : <Apple size={17} className="mr-2" />}Продовжити з Apple
-          </button>
-        </div>
-        <button type="submit" className="btn-primary w-full justify-center">
+        <OAuthButtons busy={busy || oauthBusy} onOAuth={onOAuth} />
+        {remaining > 0 && <p role="status" className="error-banner tabular-nums">
+          Забагато невдалих спроб входу. Повторна спроба буде доступна через {formatRemaining(remaining)}
+        </p>}
+        <button type="submit" className="btn-primary w-full justify-center" disabled={remaining > 0}>
           {busy ? <Spinner /> : <LogIn size={17} />} Увійти
         </button>
       </fieldset>

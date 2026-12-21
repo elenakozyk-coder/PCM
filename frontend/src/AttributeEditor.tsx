@@ -26,6 +26,7 @@ function getAttributeSchema(
   if (typeof attribute !== "object" || typeof attribute.type !== "string") return null;
   return {
     type: attribute.type,
+    required: schema?.schema.required?.includes(`attributes.${attributeName}`) ?? false,
     description: attribute.description,
     enum: attribute.enum?.filter((value): value is string => typeof value === "string"),
   };
@@ -207,6 +208,7 @@ export function AttributeEditor({
                 rows={row.type === "json" ? 3 : 1}
                 className={`input col-start-1 sm:col-auto ${row.type === "json" ? "font-mono text-xs" : ""}`}
                 aria-label={`Значення характеристики ${index + 1}`}
+                  data-field={["бренд", "brand"].includes(row.key.toLocaleLowerCase("uk")) ? "brand" : undefined}
                 value={row.value}
                 disabled={disabled}
                 onChange={(event) => patch(row.id, { value: event.target.value })}
@@ -214,6 +216,7 @@ export function AttributeEditor({
               />
             )}
             <div className="flex items-center gap-1 col-start-2 row-start-1 sm:col-auto sm:row-auto">
+              {row.aiFilled && <span className="chip text-[10px]" title="Значення запропонував ШІ">ШІ</span>}
               {isRequired && (
                 <span
                   className="text-red-500 text-xs"

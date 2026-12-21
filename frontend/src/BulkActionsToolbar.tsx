@@ -1,69 +1,73 @@
-import { Check, Copy, FileText, Package, Sparkles, Trash2, Truck } from "lucide-react";
+import { Copy, FileText, Sparkles, Trash2 } from "lucide-react";
 import type { ProductCard } from "./types";
+import { pluralizeUk } from "./formatters";
+import { restrictedAction } from "./usePermissions";
 
 interface BulkActionsToolbarProps {
   selectedCount: number;
-  selectedProducts: ProductCard[];
+  allowed: { status: boolean; duplicate: boolean; export: boolean; delete: boolean };
   onBulkUpdate: (updates: Partial<ProductCard>) => Promise<void>;
   onBulkDelete: () => Promise<void>;
   onBulkDuplicate: () => Promise<void>;
   onBulkExport: () => Promise<void>;
   onClearSelection: () => void;
+  canAutofill?: boolean;
+  onBulkAutofill?: () => void;
   busy: boolean;
 }
 
 export function BulkActionsToolbar({
   selectedCount,
-  selectedProducts,
+  allowed,
   onBulkUpdate,
   onBulkDelete,
   onBulkDuplicate,
   onBulkExport,
   onClearSelection,
+  canAutofill,
+  onBulkAutofill,
   busy,
 }: BulkActionsToolbarProps) {
-  if (selectedCount === 0) return null;
-
-  const statuses = [...new Set(selectedProducts.map((p) => p.status))];
-  const canPublish = statuses.every((s) => s === "approved" || s === "draft");
-  const canApprove = statuses.every((s) => s === "pending_review" || s === "draft");
+  if (selectedCount === 0 || (!onBulkAutofill && !Object.values(allowed).some(Boolean))) return null;
 
   return (
-    <div className="panel p-4 border-t border-slate-100 dark:border-slate-800 sticky bottom-0 z-10 bg-white dark:bg-slate-900 shadow-lg">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium">
-            Обрано <strong>{selectedCount}</strong> товар{selectedCount === 1 ? "" : selectedCount < 5 ? "и" : "ів"}
-          </span>
-          <button className="btn-ghost text-xs" onClick={onClearSelection} disabled={busy}>
-            Скасувати вибір
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            className="input w-auto min-w-[160px]"
-            disabled={busy}
-            onChange={async (e) => {
-              if (e.target.value) await onBulkUpdate({ status: e.target.value as ProductCard["status"] });
-            }}
-          >
-            <option value="">Змінити статус…</option>
-            {canPublish && <option value="published">Опублікувати</option>}
-            {canApprove && <option value="approved">Підтвердити</option>}
-            <option value="pending_review">На відправку</option>
-            <option value="draft">У чернетки</option>
-            <option value="archived">Архівувати</option>
-          </select>
-          <button className="btn-secondary" onClick={onBulkDuplicate} disabled={busy || selectedCount > 50}>
-            <Copy size={14} className="mr-1" /> Дублювати
-          </button>
-          <button className="btn-secondary" onClick={onBulkExport} disabled={busy}>
-            <FileText size={14} className="mr-1" /> Експорт CSV
-          </button>
-          <button className="btn-secondary text-red-500 hover:text-red-600 border-red-200 dark:border-red-900" onClick={onBulkDelete} disabled={busy}>
-            <Trash2 size={14} className="mr-1" /> Видалити
-          </button>
-        </div>
+    <div className="panel fixed bottom-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-3 p-3 shadow-lg sm:left-1/2 sm:right-auto sm:w-max sm:max-w-[calc(100vw-1.5rem)] sm:-translate-x-1/2">
+      <div className="flex items-center gap-3">
+        <span className="text-sm font-medium">
+          Обрано <strong>{selectedCount}</strong> {pluralizeUk(selectedCount, ["товар", "товари", "товарів"])}
+        </span>
+        <button className="btn-ghost text-xs" onClick={onClearSelection} disabled={busy}>
+          Скасувати вибір
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {onBulkAutofill && <button type="button" className="btn-secondary" disabled={busy || !canAutofill}
+          title={!canAutofill ? restrictedAction : undefined} onClick={onBulkAutofill}>
+          <Sparkles size={14} /> AI Автозаповнення
+        </button>}
+        {allowed.status && <select
+          className="input w-auto min-w-[160px] max-w-full"
+          aria-label="Змінити статус вибраних товарів"
+          value=""
+          disabled={busy}
+          onChange={async (e) => {
+            if (e.target.value) await onBulkUpdate({ status: e.target.value as ProductCard["status"] });
+          }}
+        >
+          <option value="">Змінити статус…</option>
+          <option value="active">Активний</option>
+          <option value="draft">Чернетка</option>
+          <option value="archived">Архів</option>
+        </select>}
+        {allowed.duplicate && <button className="btn-secondary" onClick={onBulkDuplicate} disabled={busy || selectedCount > 100}>
+          <Copy size={14} className="mr-1" /> Дублювати
+        </button>}
+        {allowed.export && <button className="btn-secondary" onClick={onBulkExport} disabled={busy}>
+          <FileText size={14} className="mr-1" /> Експортувати
+        </button>}
+        {allowed.delete && <button className="btn-secondary text-red-500 hover:text-red-600 border-red-200 dark:border-red-900" onClick={onBulkDelete} disabled={busy}>
+          <Trash2 size={14} className="mr-1" /> Видалити
+        </button>}
       </div>
     </div>
   );

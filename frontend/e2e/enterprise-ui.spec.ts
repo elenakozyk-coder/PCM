@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 import { randomUUID } from "node:crypto";
 import { artifact } from "./artifacts";
 import { pathToFileURL } from "node:url";
@@ -62,7 +62,11 @@ test("existing app filters real products, previews mock data safely and switches
   ).toHaveCount(0);
   await page.getByLabel("Фільтр за категорією").selectOption("");
   await page.getByLabel("Фільтр за джерелом").selectOption("");
-  await expect(page.getByRole("button", { name: /Експорт/ })).toBeDisabled();
+  await expect(
+    page
+      .locator(".table-toolbar")
+      .getByRole("button", { name: /Експорт/ }),
+  ).toBeDisabled();
   await page.screenshot({
     path: artifact("pcm-enterprise-dashboard.png"),
     fullPage: true,
@@ -77,7 +81,10 @@ test("existing app filters real products, previews mock data safely and switches
     page.getByLabel("Картки товарів").locator("article"),
   ).toHaveCount(2);
   await page.getByLabel("Вибрати B-01", { exact: true }).check();
-  await page.getByRole("button", { name: /Експорт/ }).click();
+  await page
+    .locator(".table-toolbar")
+    .getByRole("button", { name: /Експорт/ })
+    .click();
   await expect(
     page.getByRole("dialog", { name: "Експорт товарів" }),
   ).toBeVisible();
@@ -141,7 +148,7 @@ test("role simulator cannot grant real permissions and respects staff hierarchy"
     page.getByText("Ірина Коваленко", { exact: true }).first(),
   ).toBeVisible();
   await expect(
-    page.getByText("Boss · Власник", { exact: true }).first(),
+    page.getByText("Ваша роль: Власник", { exact: false }).first(),
   ).toBeVisible();
 });
 
@@ -195,8 +202,10 @@ test("mobile navigation, Sparky chat and saved themes fit the current applicatio
   await page
     .getByRole("button", { name: "Відкрити меню", exact: true })
     .click();
-  await page.getByRole("link", { name: "Інтеграції", exact: true }).click();
-  await expect(page).toHaveURL(/#integrations$/);
+  await page
+    .getByRole("button", { name: "Інтеграції", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/integrations$/);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -207,6 +216,9 @@ test("mobile navigation, Sparky chat and saved themes fit the current applicatio
     .click();
   const sparky = page.getByRole("dialog", { name: "Помічник каталогу" });
   await expect(sparky).toContainText("Привіт! Я Sparky");
+  await sparky.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
   const bounds = await sparky.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
@@ -223,7 +235,7 @@ test("mobile navigation, Sparky chat and saved themes fit the current applicatio
   expect(errors).toEqual([]);
 });
 
-test("single HTML has no runtime assets and works directly from disk", async ({
+test("single HTML keeps direct-file access behind the beta gate", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -232,26 +244,19 @@ test("single HTML has no runtime assets and works directly from disk", async ({
   page.on("request", (request) => {
     if (/^https?:/.test(request.url())) external.push(request.url());
   });
-  await page.goto(pathToFileURL(path.resolve("index.html")).href);
+  await page.goto(pathToFileURL(path.resolve("dist", "index.html")).href);
   await expect(
-    page.getByLabel("Картки товарів").locator("article"),
-  ).toHaveCount(6);
-  await page.getByLabel("Фільтр за джерелом").selectOption("prom");
-  await expect(
-    page.getByLabel("Картки товарів").locator("article"),
-  ).toHaveCount(2);
-  await page.getByRole("link", { name: "Інтеграції", exact: true }).click();
-  const card = page.getByRole("form", { name: "Інтеграція Shopify" });
-  await card.getByLabel("API-ключ", { exact: true }).fill("demo-only-token");
-  await card.getByRole("button", { name: "Зберегти", exact: true }).click();
-  await expect(
-    card.getByText("Підключено · Demo", { exact: true }),
+    page.getByRole("heading", { level: 1 }),
   ).toBeVisible();
+  await expect(page.getByLabel("Спеціальний інвайт-код")).toBeVisible();
+  await expect(
+    page.getByLabel("Картки товарів").locator("article"),
+  ).toHaveCount(0);
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
 });
 
-test("Vanilla registration, product editor, cookie restoration and export use the real API", async ({
+test("registration, product editor, cookie restoration and export use the real API", async ({
   page,
   context,
 }) => {
@@ -266,7 +271,8 @@ test("Vanilla registration, product editor, cookie restoration and export use th
   });
   await page.goto("/register");
   await page.getByLabel("Повне ім’я", { exact: true }).fill("Олена Vanilla");
-  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Назва компанії", { exact: true }).fill("Vanilla Store");
+  await page.getByLabel("Електронна пошта", { exact: true }).fill(email);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page
     .getByLabel("Підтвердіть пароль", { exact: true })
@@ -274,19 +280,46 @@ test("Vanilla registration, product editor, cookie restoration and export use th
   await page
     .getByLabel("Назва простору", { exact: true })
     .fill("Vanilla Workspace");
+  await page.getByRole("checkbox").check();
   await page
-    .getByRole("button", { name: "Зареєструватися", exact: true })
+    .getByRole("button", { name: "Створити акаунт", exact: true })
     .click();
-  await expect(page.locator("#auth-error")).toContainText(
+  await expect(page.getByRole("alert")).toContainText(
     "Паролі не збігаються",
   );
   await page.getByLabel("Підтвердіть пароль", { exact: true }).fill(password);
+  const registered = page.waitForResponse((response) => response.url().endsWith("/api/auth/register"));
   await page
-    .getByRole("button", { name: "Зареєструватися", exact: true })
+    .getByRole("button", { name: "Створити акаунт", exact: true })
     .click();
+  const account = await (await registered).json();
+  await page.getByLabel("Код підтвердження", { exact: true }).fill(account.dev_verification_code);
+  await page.getByRole("button", { name: "Підтвердити пошту", exact: true }).click();
+  const loginLink = page.getByRole("link", { name: "Перейти до входу", exact: true });
+  await expect(loginLink).toHaveAttribute("href", /#\/login$/);
+  await loginLink.click();
+  await expect(
+    page.getByRole("heading", {
+      name: "7 питань про ваші задачі",
+      exact: true,
+    }),
+  ).toBeVisible();
+  for (const [index, question] of [
+    "Як ви зараз ведете товарний каталог?",
+    "Скільки товарів у вашому асортименті?",
+    "Які маркетплейси найбільше використовуєте?",
+    "Найбільша рутина при підготовці карток?",
+    "Як використовуватимете ШІ в PCM?",
+    "Скільки працівників має доступ до каталогу?",
+    "Що найважливіше для першого місяця користування?",
+  ].entries()) {
+    await page
+      .getByLabel(`${index + 1}. ${question}`, { exact: true })
+      .fill(`Відповідь ${index + 1}`);
+  }
   await page
     .getByRole("button", {
-      name: "Ознайомився, перейти до каталогу",
+      name: "Завершити та відкрити каталог",
       exact: true,
     })
     .click();
@@ -295,12 +328,8 @@ test("Vanilla registration, product editor, cookie restoration and export use th
   await editor
     .getByLabel("Назва товару", { exact: true })
     .fill("Товар Vanilla");
-  await editor.getByLabel("Артикул / SKU", { exact: true }).fill("VANILLA-001");
-  await editor
-    .getByRole("tab", { name: "Ціни та канали", exact: true })
-    .click();
+  await editor.getByLabel("Артикул", { exact: true }).fill("VANILLA-001");
   await editor.getByLabel("Ціна", { exact: true }).fill("1499");
-  await editor.getByRole("tab", { name: "Опис", exact: true }).click();
   await editor
     .getByLabel("Опис українською", { exact: true })
     .fill("Картка зі справжнього редактора.");
@@ -325,20 +354,27 @@ test("Vanilla registration, product editor, cookie restoration and export use th
     page.getByLabel("Ціна VANILLA-001", { exact: true }),
   ).not.toHaveClass(/dirty/);
   await page.getByLabel("Вибрати VANILLA-001", { exact: true }).check();
-  await page.getByRole("button", { name: /Експорт/ }).click();
+  await page
+    .locator(".table-toolbar")
+    .getByRole("button", { name: /Експорт/ })
+    .click();
   const drawer = page.getByRole("dialog", {
     name: "Експорт товарів",
     exact: true,
   });
   const download = page.waitForEvent("download");
   await drawer
-    .getByRole("button", { name: "Start Sync", exact: false })
+    .getByRole("button", { name: "Підтвердити й почати синхронізацію", exact: true })
     .click();
-  expect((await download).suggestedFilename()).toBe("PCM-Products.xlsx");
-  await expect(drawer).toContainText("xlsx: виконано");
-  await drawer.getByRole("button", { name: "Закрити", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("SKU-PRIM-Products.xlsx");
+  await expect(drawer.getByTestId("export-result-excel")).toContainText(
+    "Файл завантажено",
+  );
+  await drawer
+    .getByRole("button", { name: "Закрити експорт", exact: true })
+    .click();
   await page.getByRole("button", { name: "Вийти", exact: true }).click();
-  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Електронна пошта", { exact: true }).fill(email);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Увійти", exact: true }).click();
   await expect(
@@ -374,7 +410,7 @@ test("editor restores an IndexedDB draft without changing the server product", a
       page.evaluate(
         () =>
           new Promise<number>((resolve) => {
-            const opening = indexedDB.open("pcm-vanilla-drafts", 1);
+            const opening = indexedDB.open("sku-prim-drafts", 1);
             opening.onsuccess = () => {
               const db = opening.result;
               const req = db
@@ -390,6 +426,10 @@ test("editor restores an IndexedDB draft without changing the server product", a
       ),
     )
     .toBe(1);
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("незбережені зміни");
+    await dialog.accept();
+  });
   await page.keyboard.press("Escape");
   await page
     .getByRole("button", { name: "Редагувати DRAFT-LOCAL", exact: true })
@@ -430,6 +470,13 @@ test("workspace lockdown hides private tools and requires the Boss proof before 
         locked,
         can_unlock: true,
         incident_id: "a".repeat(32),
+        totp_enabled: false,
+        password_confirmation_available: true,
+        recovery_codes_remaining: 0,
+        telegram_chat_id: "",
+        email_configured: false,
+        telegram_configured: false,
+        notifications: [],
         recent_login_available: false,
       },
     }),
@@ -437,10 +484,26 @@ test("workspace lockdown hides private tools and requires the Boss proof before 
   await page.route(`**/api/v1/workspaces/${ws.id}/security/unlock`, (route) => {
     const proof = route.request().postDataJSON();
     expect(proof.password).toBe("confirmed-boss-password");
-    expect(proof.code).toBe("123456");
+    expect(proof.code || "").toBe("");
     expect(proof.incident_id).toBe("a".repeat(32));
     locked = false;
-    return route.fulfill({ json: { locked: false } });
+    return route.fulfill({
+      json: {
+        locked: false,
+        can_unlock: true,
+        incident_id: null,
+        locked_at: null,
+        message: "",
+        totp_enabled: false,
+        password_confirmation_available: true,
+        recovery_codes_remaining: 0,
+        telegram_chat_id: "",
+        email_configured: false,
+        telegram_configured: false,
+        notifications: [],
+        recent_login_available: false,
+      },
+    });
   });
   page.on("request", (request) => {
     if (request.url().includes(`/workspaces/${ws.id}/products?`))
@@ -456,26 +519,20 @@ test("workspace lockdown hides private tools and requires the Boss proof before 
     page.getByRole("button", { name: "Відкрити AI-помічника", exact: true }),
   ).toHaveCount(0);
   expect(productRequests).toBe(0);
-  await page
-    .getByRole("button", { name: "Підтвердити розблокування", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog", {
-    name: "Підтвердження власника",
+  const lockScreen = page.getByRole("alert", {
+    name: "Блокування робочого простору",
     exact: true,
   });
-  await dialog
-    .getByLabel("Пароль", { exact: true })
+  await lockScreen
+    .getByLabel("Пароль Boss", { exact: true })
     .fill("confirmed-boss-password");
-  await dialog
-    .getByLabel("Код автентифікатора", { exact: true })
-    .fill("123456");
-  await dialog
-    .getByRole("button", { name: "Підтвердити розблокування", exact: true })
+  await lockScreen
+    .getByRole("button", { name: "Підтвердити та розблокувати", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: /Каталог товарів/ }),
   ).toBeVisible();
-  expect(productRequests).toBeGreaterThan(0);
+  await expect.poll(() => productRequests).toBeGreaterThan(0);
 });
 
 test("preflight reports the SKU error and prevents a marketplace write or premature confirmation", async ({
@@ -513,15 +570,21 @@ test("preflight reports the SKU error and prevents a marketplace write or premat
   });
   await page.goto("/#products");
   await page.getByLabel("Вибрати ZERO-PRICE", { exact: true }).check();
-  await page.getByRole("button", { name: /Експорт/ }).click();
+  await page
+    .locator(".table-toolbar")
+    .getByRole("button", { name: /Експорт/ })
+    .click();
   const drawer = page.getByRole("dialog", {
     name: "Експорт товарів",
     exact: true,
   });
-  await drawer.getByLabel("Excel", { exact: false }).uncheck();
-  await drawer.getByLabel("Prom.ua API Sync", { exact: false }).check();
+  await drawer.getByLabel(/Excel/).uncheck();
+  await drawer.getByLabel(/Prom\.ua/).check();
   await drawer
-    .getByRole("button", { name: "Start Sync", exact: false })
+    .getByRole("button", {
+      name: "Підтвердити й почати синхронізацію",
+      exact: true,
+    })
     .click();
   await expect(drawer.getByRole("alert")).toContainText("ZERO-PRICE");
   await expect(drawer.getByRole("alert")).toContainText("додатну ціну");
@@ -567,13 +630,19 @@ test("a concurrently edited selection is not silently reviewed or exported", asy
   page.on("request", (req) => {
     if (req.url().includes("/export/xlsx")) exports++;
   });
-  await page.getByRole("button", { name: /Експорт/ }).click();
+  await page
+    .locator(".table-toolbar")
+    .getByRole("button", { name: /Експорт/ })
+    .click();
   const drawer = page.getByRole("dialog", {
     name: "Експорт товарів",
     exact: true,
   });
   await drawer
-    .getByRole("button", { name: "Start Sync", exact: false })
+    .getByRole("button", {
+      name: "Підтвердити й почати синхронізацію",
+      exact: true,
+    })
     .click();
   await expect(page.getByRole("alert")).toContainText(
     "Вибрану картку вже змінено",

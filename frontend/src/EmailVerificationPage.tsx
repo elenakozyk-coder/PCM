@@ -1,162 +1,109 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, Loader2, XCircle } from "lucide-react";
-import { request, json } from "./api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { CheckCircle2, Loader2, Mail, XCircle } from "lucide-react";
+import { Link } from "react-router-dom";
+import toast from "react-hot-toast";
+import { authRequest, json } from "./api";
+import { useHashQueryParam } from "./hashQuery";
+import { PCM_STORAGE_KEYS } from "./storageKeys";
 
 export function EmailVerificationPage() {
-  const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
-  const [message, setMessage] = useState("");
+  const token = useHashQueryParam("token");
+  const emailParam = useHashQueryParam("email");
+  const [status, setStatus] = useState<"loading" | "success" | "error">(token ? "loading" : "error");
+  const [message, setMessage] = useState(token ? "" : "Введіть код із листа або надішліть новий запит.");
+  const [email, setEmail] = useState(emailParam || "");
+  const [devCode, setDevCode] = useState(() => sessionStorage.getItem(PCM_STORAGE_KEYS.DEV_VERIFICATION_CODE) || "");
   const [code, setCode] = useState("");
-  const [email, setEmail] = useState("");
-  const [manual, setManual] = useState(false);
+  const [action, setAction] = useState<"verify" | "resend" | null>(emailParam && !token ? "verify" : null);
   const [busy, setBusy] = useState(false);
+  const verificationStarted = useRef(false);
 
   useEffect(() => {
-    const searchParams = new URLSearchParams(
-      window.location.search || window.location.hash.split("?")[1] || "",
-    );
-    const token = searchParams.get("token");
-    const emailParam = searchParams.get("email");
-    const devCode = sessionStorage.getItem("pcm_dev_verification_code") || "";
-    if (emailParam) setEmail(emailParam);
-    if (devCode) setCode(devCode);
-
-    async function verify() {
-      if (!token) {
-        setStatus("error");
-        setMessage(devCode ? "Введіть код підтвердження з шести цифр" : "Токен відсутній у посиланні");
-        setManual(true);
-        return;
-      }
+    if (!token || verificationStarted.current) return;
+    verificationStarted.current = true;
+    async function verifyToken() {
+      setStatus("loading");
+      setBusy(true);
       try {
-        await request("/auth/verify-email", json("POST", { token }));
+        await authRequest("/verify-email", {
+          ...json("POST", { token, sign_in: false }),
+          signal: AbortSignal.timeout(12000),
+        });
+        sessionStorage.removeItem(PCM_STORAGE_KEYS.DEV_VERIFICATION_CODE);
         setStatus("success");
-        setMessage("Email успішно підтверджено! Тепер ви можете увійти.");
-      } catch (error) {
+      } catch {
+        setMessage("Запросіть новий лист або введіть код підтвердження з отриманого листа.");
         setStatus("error");
-        setMessage((error as Error).message || "Не вдалося підтвердити email. Спробуйте ще раз або запросіть новий код.");
+      } finally {
+        setBusy(false);
       }
     }
-    verify();
-  }, []);
+    void verifyToken();
+  }, [token]);
 
-  async function verifyCode(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/^\d{6}$/.test(code)) {
-      setMessage("Код має містити 6 цифр");
-      return;
-    }
+    if (busy) return;
     setBusy(true);
     setMessage("");
     try {
-      await request("/auth/verify-email", json("POST", { email, code }));
-      sessionStorage.removeItem("pcm_dev_verification_code");
-      setStatus("success");
-      setMessage("Email успішно підтверджено! Тепер ви можете увійти.");
-    } catch (error) {
-      setStatus("error");
-      setMessage((error as Error).message || "Код недійсний або протермінований");
+      if (action === "resend") {
+        const result = await authRequest<{ dev_verification_code?: string }>("/resend-verification", json("POST", { email }));
+        setDevCode(result.dev_verification_code || "");
+        setCode("");
+        toast.success(result.dev_verification_code ? "Новий код підтвердження створено" : "Новий лист підтвердження надіслано");
+        setAction("verify");
+      } else {
+        await authRequest("/verify-email", json("POST", { email, code, sign_in: false }));
+        sessionStorage.removeItem(PCM_STORAGE_KEYS.DEV_VERIFICATION_CODE);
+        setStatus("success");
+      }
+    } catch (cause) {
+      setMessage((cause as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
-  if (status === "loading") {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <div className="panel p-10 text-center space-y-4 max-w-md">
-          <Loader2 size={40} className="mx-auto text-brand animate-spin" />
-          <h1 className="text-xl font-semibold">Перевіряємо ваш email…</h1>
-          <p className="text-sm text-muted">Будь ласка, зачекайте кілька секунд</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex min-h-[60vh] items-center justify-center">
-      <div className="panel p-10 text-center space-y-4 max-w-md">
-        {status === "success" ? (
-          <>
-            <CheckCircle2 size={48} className="mx-auto text-emerald-500" />
-            <h1 className="text-xl font-semibold">Email підтверджено!</h1>
-            <p className="text-sm text-muted">{message}</p>
-            <a href="#/login" className="btn-primary w-full justify-center inline-flex mt-2">
-              Увійти
-            </a>
-          </>
-        ) : (
-          <>
-            <XCircle size={48} className="mx-auto text-red-500" />
-            <h1 className="text-xl font-semibold">Помилка підтвердження</h1>
-            <p className="text-sm text-muted">{message}</p>
-            {manual && (
-              <form onSubmit={verifyCode} className="mt-4 space-y-3 text-left">
-                {sessionStorage.getItem("pcm_dev_verification_code") && (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-950/30">
-                    <p className="text-xs text-muted">Fallback-код підтвердження email</p>
-                    <p className="mt-1 text-2xl font-bold tracking-[0.35em] text-emerald-700 dark:text-emerald-300">
-                      {sessionStorage.getItem("pcm_dev_verification_code")}
-                    </p>
-                    <button
-                      type="button"
-                      className="btn-primary mt-3 w-full justify-center"
-                      onClick={() => {
-                        const fallbackCode = sessionStorage.getItem("pcm_dev_verification_code") || "";
-                        setCode(fallbackCode);
-                        if (fallbackCode) {
-                          void (async () => {
-                            setBusy(true);
-                            try {
-                              await request("/auth/verify-email", json("POST", { email, code: fallbackCode }));
-                              sessionStorage.removeItem("pcm_dev_verification_code");
-                              setStatus("success");
-                              setMessage("Email успішно підтверджено!");
-                            } catch (error) {
-                              setStatus("error");
-                              setMessage((error as Error).message || "Код недійсний або протермінований");
-                            } finally {
-                              setBusy(false);
-                            }
-                          })();
-                        }
-                      }}
-                      disabled={busy}
-                    >
-                      Підставити код і підтвердити
-                    </button>
-                  </div>
-                )}
-                <label className="field-label">
-                  Email
-                  <input className="input w-full" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-                </label>
-                <label className="field-label">
-                  Код підтвердження
-                  <input
-                    className="input w-full text-center text-lg tracking-widest"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={code}
-                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                    required
-                  />
-                </label>
-                <button type="submit" className="btn-primary w-full justify-center" disabled={busy}>
-                  Підтвердити email
-                </button>
-              </form>
-            )}
-            <div className="flex gap-2 mt-4">
-              <a href="#/register" className="btn-secondary w-full justify-center inline-flex">
-                Зареєструватися знову
-              </a>
-              <a href="#/login" className="btn-primary w-full justify-center inline-flex">
-                Спробувати ввійти
-              </a>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+    <main className="grid min-h-screen place-items-center p-4">
+      <section className="panel w-full max-w-md space-y-4 p-6 text-center sm:p-10" aria-live="polite">
+        {status === "loading" ? <>
+          <Loader2 size={40} className="mx-auto animate-spin text-brand" />
+          <h1 className="text-xl font-semibold">Перевіряємо посилання підтвердження...</h1>
+          <p className="text-sm text-muted">Зачекайте кілька секунд, триває активація вашого облікового запису.</p>
+        </> : status === "success" ? <>
+          <CheckCircle2 size={48} className="mx-auto text-emerald-500" />
+          <h1 className="text-xl font-semibold">Електронну пошту успішно підтверджено!</h1>
+          <p className="text-sm text-muted">Ваш обліковий запис готовий до роботи. Увійдіть, щоб відкрити робочий простір PCM.</p>
+          <Link className="btn-primary w-full justify-center" to="/login">Перейти до входу</Link>
+        </> : <>
+          {token && <XCircle size={48} className="mx-auto text-red-500" />}
+          <h1 className="text-xl font-semibold">{token || !emailParam
+            ? "Посилання недійсне або термін його дії вичерпано" : "Підтвердьте електронну пошту"}</h1>
+          {message && <p className="text-sm text-muted">{message}</p>}
+          {action && <form className="space-y-3 text-left" onSubmit={submit}>
+            <label className="field-label">Електронна пошта
+              <input className="input w-full" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+            </label>
+            {action === "verify" && <>
+              {devCode && <p className="rounded-lg bg-emerald-50 p-3 text-center text-sm text-emerald-900">Тестовий код підтвердження <strong>{devCode}</strong></p>}
+              <label className="field-label">Код підтвердження
+                <input className="input w-full text-center" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+                  value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} required />
+              </label>
+            </>}
+            <button className="btn-primary w-full justify-center" disabled={busy}>{action === "verify" ? "Підтвердити пошту" : "Надіслати"}</button>
+          </form>}
+          <div className="grid gap-2">
+            <Link className="btn-primary justify-center" to="/login">Повернутися до входу</Link>
+            <button className="btn-secondary justify-center" type="button" disabled={busy} onClick={() => setAction("resend")}>
+              <Mail size={16} /> Надіслати лист повторно
+            </button>
+            {action !== "verify" && <button className="btn-ghost justify-center" type="button" onClick={() => setAction("verify")}>Ввести код із листа</button>}
+          </div>
+        </>}
+      </section>
+    </main>
   );
 }

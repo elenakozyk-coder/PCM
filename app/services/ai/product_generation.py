@@ -44,8 +44,7 @@ class GenerationError(Exception):
         self.code, self.message, self.status = code, message, status
 
 
-def parse_ai_json(content: str):
-    # Remove only a complete outer fence; never salvage arbitrary embedded JSON.
+def parse_ai_json(content: str, *, repair: bool = False):
     if not isinstance(content, str) or len(content) > 32_000:
         raise GenerationError("INVALID_AI_OUTPUT", "Некоректна відповідь AI")
     clean = content.strip()
@@ -62,6 +61,20 @@ def parse_ai_json(content: str):
         return result
 
     try:
+        if repair:
+            clean = re.sub(r"<think\b[^>]*>.*?</think>", "", clean, flags=re.DOTALL | re.IGNORECASE)
+            parts = re.findall(r"```(?:json)?\s*(.*?)```", clean, flags=re.DOTALL | re.IGNORECASE)
+            decoder = json.JSONDecoder(strict=False, object_pairs_hook=unique_keys)
+            for part in [*parts, clean]:
+                fixed = re.sub(r'"(?:\\.|[^"\\])*"|,\s*(?=[}\]])',
+                               lambda match: "" if match[0][0] == "," else match[0], part, flags=re.DOTALL)
+                for start in re.finditer(r"[{\[]", fixed):
+                    try:
+                        value, _ = decoder.raw_decode(fixed, start.start())
+                        return value
+                    except json.JSONDecodeError:
+                        continue
+            raise ValueError("Missing JSON")
         return json.loads(clean, object_pairs_hook=unique_keys)
     except (ValueError, TypeError) as exc:
         raise GenerationError("INVALID_AI_OUTPUT", "Некоректна відповідь AI") from exc

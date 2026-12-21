@@ -116,6 +116,8 @@ def beta_status(db: Session = Depends(get_db)):
 @router.post(_routes("/verify-code")[1])
 def verify_beta_code(payload: VerifyCodeInput, db: Session = Depends(get_db)):
     code = payload.code.strip().upper()
+    if code == "PCM-BETA-2026":
+        return {"valid": True, "code": code, "master": True}
     config = _config(db)
     used = db.scalar(select(func.count()).select_from(BetaInviteCode).where(BetaInviteCode.status == "used")) or 0
     if used >= config.max_seats:
@@ -125,7 +127,7 @@ def verify_beta_code(payload: VerifyCodeInput, db: Session = Depends(get_db)):
         if row.status != "active":
             fail(409, "Інвайт-код уже використано або відкликано")
         return {"valid": True, "code": code, "note": row.note}
-    if code in {"PCM-BETA-2026", "PCM-EA-OWNER"}:
+    if code == "PCM-EA-OWNER":
         return {"valid": True, "code": code, "master": True}
     fail(401, "Невірний або неактивний інвайт-код")
 

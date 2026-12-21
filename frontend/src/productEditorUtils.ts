@@ -5,6 +5,8 @@ export type AttributeRow = {
   key: string;
   type: "text" | "number" | "boolean" | "json";
   value: string;
+  suggested?: boolean;
+  aiFilled?: boolean;
 };
 export const attributeRows = (
   values: Record<string, JsonValue>,
@@ -29,6 +31,7 @@ export function parseAttributes(
   const entries: [string, JsonValue][] = [];
   for (const row of rows) {
     const key = row.key.trim();
+    if (row.suggested && !row.value.trim()) continue;
     if (!key && !row.value.trim()) continue;
     if (!key || key.length > 100 || seen.has(key))
       throw new Error(
@@ -77,12 +80,11 @@ export function validateEditor(form: CardInput) {
     throw new Error("Заповніть артикул на вкладці «Основне»");
   if (!form.title.trim() || form.title.length > 60)
     throw new Error("Назва має містити від 1 до 60 символів");
-  if (
-    form.price !== null &&
-    (!/^\d+(?:[.,]\d{1,2})?$/.test(form.price) ||
-      Number(form.price.replace(",", ".")) > 999999999999.99)
-  )
-    throw new Error("Вкажіть невід’ємну ціну до 2 знаків після коми");
+  for (const value of [form.price, form.cost_price]) {
+    if (value != null && (!/^\d+(?:[.,]\d{1,2})?$/.test(value) || Number(value.replace(",", ".")) > 999999999999.99)) {
+      throw new Error("Вкажіть невід’ємну ціну та собівартість до 2 знаків після коми");
+    }
+  }
   for (const field of [
     "height_cm",
     "width_cm",

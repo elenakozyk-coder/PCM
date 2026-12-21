@@ -8,10 +8,18 @@ export function can(workspace: Workspace, permission: string) {
       allowed === permission || (allowed.endsWith("*") && permission.startsWith(allowed.slice(0, -1))),
     );
   }
-  if (workspace.role === "worker") return permission === "products:write";
-  if (workspace.role === "manager")
-    return !["settings:manage", "team:manage"].includes(permission);
-  return true; // Compatibility for the preceding session DTO during a rolling upgrade.
+  if (workspace.role === "owner" || workspace.role === "boss") return true;
+  if (workspace.role === "admin") return permission !== "workspaces:delete" && !permission.startsWith("billing:");
+  if (workspace.role === "manager") return (
+    (permission.startsWith("products:") && permission !== "products:trash") ||
+    ["integrations:sync", "inventory:read", "inventory:write", "audit:read", "orders:read", "orders:write"].includes(permission)
+  );
+  if (workspace.role === "content_editor")
+    return ["products:read", "products:write", "products:images", "products:seo", "products:translations"].includes(permission);
+  if (workspace.role === "packer")
+    return ["products:read_basic", "products:stock", "inventory:read", "orders:read", "orders:pack"].includes(permission);
+  if (workspace.role === "worker") return ["products:write", "products:create", "inventory:read"].includes(permission);
+  return ["products:read", "orders:read", "reports:read"].includes(permission);
 }
 
 export function isWorkspaceOwner(workspace: Workspace) {

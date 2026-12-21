@@ -59,6 +59,7 @@ async def _generate_openrouter_product(image: bytes) -> GeneratedProduct:
         SYSTEM_PROMPT
         + '\nТранспортний формат: обгорни об’єкт у {"product": об’єкт}. '
         + 'При нерозпізнаному товарі поверни {"product": null}.'
+        + "\nСхема JSON: " + json.dumps(response_schema(), ensure_ascii=False, separators=(",", ":"))
     )
     payload = {
         "model": openrouter.model(),
@@ -80,15 +81,6 @@ async def _generate_openrouter_product(image: bytes) -> GeneratedProduct:
                 ],
             },
         ],
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "product_generation",
-                "strict": True,
-                "schema": response_schema(),
-            },
-        },
-        "provider": {"require_parameters": True},
     }
 
     try:
@@ -107,7 +99,8 @@ async def _generate_openrouter_product(image: bytes) -> GeneratedProduct:
             raise GenerationError("AI_REFUSED", "AI не може проаналізувати це фото", 422)
         if choice.get("finish_reason") != "stop":
             raise GenerationError("INCOMPLETE_AI_OUTPUT", "OpenRouter не завершив аналіз товару")
-        envelope = parse_ai_json(message["content"])
+        from app.services.ai.openrouter_transport import choice_text
+        envelope = parse_ai_json(choice_text(response), repair=True)
         if not isinstance(envelope, dict) or set(envelope) != {"product"}:
             raise ValueError("Invalid product envelope")
         if envelope["product"] is None:

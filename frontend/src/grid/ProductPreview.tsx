@@ -8,6 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Image as ImageIcon, X } from "lucide-react";
 import type { Card } from "../types";
+import { useProductImage } from "../useProductImage";
 
 export function ProductImage({
   src,
@@ -19,12 +20,13 @@ export function ProductImage({
   preview?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
+  const image = useProductImage(src);
+  useEffect(() => setFailed(false), [image]);
   return (
     <div className={preview ? "preview-image" : "product-image"}>
-      {src && !failed ? (
+      {image && !failed ? (
         <img
-          src={src}
+          src={image}
           alt={preview ? title : ""}
           loading={preview ? "eager" : "lazy"}
           onError={() => setFailed(true)}
@@ -181,7 +183,7 @@ export function ProductPreview({
   const [photo, setPhoto] = useState(0);
   const photos = [
     ...new Set(
-      [card.image_url, ...card.image_urls].filter((url): url is string =>
+      [...card.image_urls, card.image_url].filter((url): url is string =>
         Boolean(url),
       ),
     ),
@@ -264,9 +266,9 @@ export function ProductPreview({
           key={photos[index] || "empty"}
           src={photos[index]}
           title={
-            gallery
+            card.image_metadata?.[photos[index]]?.altText || (gallery
               ? `${card.title} — фото ${index + 1} з ${photos.length}`
-              : card.title
+              : card.title)
           }
           preview
         />
@@ -302,7 +304,7 @@ export function ProductPreview({
       <div className="mt-4 text-xs text-muted">{card.sku}</div>
       <h3 className="font-semibold mt-1 line-clamp-2">{card.title}</h3>
       <p className="text-xs text-muted mt-2 line-clamp-3">
-        {card.description || "Опис ще не додано"}
+        {card.short_summary || card.description || "Опис ще не додано"}
       </p>
       <div className="font-semibold text-brand mt-3">
         {card.price === null

@@ -55,6 +55,7 @@ export function RichDescription({
     editable: !disabled,
     editorProps: {
       attributes: {
+        "data-field": "description",
         role: "textbox",
         "aria-label": label,
         "aria-multiline": "true",

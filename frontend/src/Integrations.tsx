@@ -19,6 +19,8 @@ import { Spinner } from "./components";
 import { PromTokenSettings } from "./PromTokenSettings";
 import { OpenRouterSettings } from "./OpenRouterSettings";
 import { can } from "./permissions";
+import { CatalogFeedExport } from "./CatalogFeedExport";
+import { IntegrationHub } from "./IntegrationHub";
 import { showError } from "./notices";
 import type { User, Workspace } from "./types";
 
@@ -216,6 +218,8 @@ export function Integrations({
       <p className="text-muted text-sm mt-3">
         З’єднайте каталог із платформами, на яких продаєте.
       </p>
+      {can(workspace, "products:export") && <CatalogFeedExport workspace={workspace} />}
+      <IntegrationHub key={workspace.id} workspace={workspace} user={user} />
       <div className="hero-strip mt-6">
         <LockKeyhole size={23} className="text-brand shrink-0" />
         <div>
@@ -290,10 +294,6 @@ export function Integrations({
           />
         ))}
       </div>
-      <p className="mt-6 rounded-xl border border-cyan-300/40 bg-cyan-50 p-4 text-xs text-muted dark:bg-cyan-950/20">
-        Поки що доступні не всі маркетплейси (зокрема Monomarket та інші ще підключаються),
-        але ми активно працюємо та додаємо нові канали. Очікуйте та слідкуйте за оновленнями!
-      </p>
     </>
   );
 }

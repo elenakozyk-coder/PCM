@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -18,19 +19,18 @@ import {
   Trophy,
   Users,
   PlugZap,
-  Truck,
+  Search,
 } from "lucide-react";
 import { Toaster, default as toast } from "react-hot-toast";
 import { json, request } from "./api";
 import { Auth } from "./Auth";
 import { BetaGate } from "./BetaGate";
 import { EmailVerificationPage } from "./EmailVerificationPage";
-import { WorkerApp } from "./worker/WorkerApp";
 import { AuthProvider, useAuth } from "./AuthContext";
-import { ProtectedRoute } from "./ProtectedRoute";
 import { Library, Spinner } from "./components";
 import { ExportDrawer } from "./ExportDrawer";
 import { Products } from "./Products";
+import { Inventory } from "./Inventory";
 import { Settings } from "./Settings";
 import { Logs } from "./Logs";
 import { Billing } from "./Billing";
@@ -39,19 +39,26 @@ import { WorkspaceModal } from "./WorkspaceModal";
 import { useTheme } from "./useTheme";
 import { Achievements } from "./Achievements";
 import { Mascot } from "./Mascot";
-import { MobileWarning } from "./MobileWarning";
 import { WorkspaceLockScreen } from "./WorkspaceLockScreen";
 import { useWorkspaceSafety, type RecoveryLink } from "./workspaceSafety";
+import { OpenRouterProvider } from "./OpenRouterContext";
 import { showError } from "./notices";
 import { can } from "./permissions";
 import { Administration } from "./Administration";
 import { Integrations } from "./Integrations";
 import { OnboardingSurveyModal } from "./OnboardingSurveyModal";
 import { simulatedRoles, type SimulatedRole } from "./roleSimulator";
-import type { Route, Session, Workspace } from "./types";
+import type { Card, Route, Session, Workspace } from "./types";
+import { betaUnlocked as hasBetaAccess, PCM_STORAGE_KEYS } from "./storageKeys";
+import { CommandPalette } from "./CommandPalette";
+import { useGlobalCommandShortcut } from "./useGlobalCommandShortcut";
+import { ForgotPasswordPage, ResetPasswordPage } from "./PasswordResetPages";
+import { AcceptInvitePage } from "./AcceptInvitePage";
 
 const routes: { id: Route; label: string; icon: typeof Boxes }[] = [
+  { id: "dashboard", label: "Дашборд", icon: LayoutGrid },
   { id: "products", label: "Каталог товарів", icon: LayoutGrid },
+  { id: "inventory", label: "Склади та залишки", icon: Boxes },
   { id: "admin", label: "Кабінет керування", icon: Users },
   { id: "integrations", label: "Інтеграції", icon: PlugZap },
   { id: "logs", label: "Журнал операцій", icon: FileClock },
@@ -59,14 +66,14 @@ const routes: { id: Route; label: string; icon: typeof Boxes }[] = [
   { id: "library", label: "Бібліотека знань", icon: BookOpen },
   { id: "billing", label: "Тариф і підписка", icon: CreditCard },
   { id: "settings", label: "Налаштування", icon: SettingsIcon },
-  { id: "worker", label: "Портал пакера", icon: Truck },
 ];
-const hashRoute = (): Route => {
-  const hash = location.hash.replace(/^#\/?/, "");
-  if (hash.startsWith("verify-email")) return "verify-email";
-  const route = hash === "dashboard" ? "products" : hash;
-  return routes.some((r) => r.id === route) ? (route as Route) : "products";
-};
+function appRoute(path: string): Route {
+  const route = path.replace(/^\//, "");
+  if (["", "login", "register", "oauth/callback"].includes(route)) return "products";
+  if (route === "marketplaces") return "integrations";
+  if (route === "team") return "admin";
+  return routes.find((item) => item.id === route)?.id ?? "not-found";
+}
 
 // ---- Sparky Mascot Badge with 3 vector poses ----
 function SparkyBadge() {
@@ -144,22 +151,63 @@ export function App({
 }: {
   initialRecovery?: RecoveryLink | null;
 }) {
-  const [betaUnlocked, setBetaUnlocked] = useState(
-    () => sessionStorage.getItem("pcm_beta_unlocked") === "true",
-  );
+  const { pathname, search } = useLocation();
+  const [betaUnlocked, setBetaUnlocked] = useState(hasBetaAccess);
+  const unlock = useCallback(() => {
+    setBetaUnlocked(true);
+    const pendingHash = sessionStorage.getItem(PCM_STORAGE_KEYS.PENDING_DEEP_LINK);
+    if (pendingHash) {
+      sessionStorage.removeItem(PCM_STORAGE_KEYS.PENDING_DEEP_LINK);
+      if (pendingHash !== window.location.hash) {
+        window.location.hash = pendingHash;
+      }
+    }
+  }, []);
 
-  if (!betaUnlocked) {
-    return <BetaGate onUnlock={() => setBetaUnlocked(true)} />;
+  // Public route: email verification must remain reachable even while the
+  // closed beta gate is locked, so unauthenticated visitors can finish
+  // token verification without being redirected to login.
+  if (
+    pathname === "/verify-email" ||
+    (!window.location.hash && (window.location.pathname === "/verify-email" || window.location.pathname === "/verify"))
+  ) {
+    return <><EmailVerificationPage key={location.hash || location.search} /><Toaster /></>;
   }
+  if (pathname === "/forgot-password") return <ForgotPasswordPage key={search} />;
+  if (pathname === "/reset-password") return <><ResetPasswordPage key={search} /><Toaster /></>;
+  if (pathname === "/accept-invite") return <><AcceptInvitePage key={search} onJoined={unlock} /><Toaster /></>;
 
   return (
     <AuthProvider>
-      <WorkspaceApp initialRecovery={initialRecovery} />
+      <BetaAccessGate betaUnlocked={betaUnlocked} onUnlock={unlock} initialRecovery={initialRecovery} />
     </AuthProvider>
   );
 }
 
-function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | null }) {
+function BetaAccessGate({ betaUnlocked, onUnlock, initialRecovery }: {
+  betaUnlocked: boolean;
+  onUnlock: () => void;
+  initialRecovery: RecoveryLink | null;
+}) {
+  const { session, loading } = useAuth();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(search);
+  const existingLogin = pathname === "/login" && (params.get("existing") === "1" || params.has("google_error"));
+  if (!betaUnlocked && !session && !existingLogin && pathname !== "/oauth/callback") {
+    if (loading) return <div className="min-h-screen grid place-items-center"><Spinner /></div>;
+    return <BetaGate onUnlock={onUnlock} onExistingAccount={() => {
+      sessionStorage.removeItem(PCM_STORAGE_KEYS.PENDING_DEEP_LINK);
+      navigate("/login?existing=1");
+    }} />;
+  }
+  return <WorkspaceApp initialRecovery={initialRecovery} betaUnlocked={betaUnlocked} />;
+}
+
+function WorkspaceApp({ initialRecovery, betaUnlocked }: { initialRecovery: RecoveryLink | null; betaUnlocked: boolean }) {
+  const location = useLocation();
+  const navigateTo = useNavigate();
+  const route = appRoute(location.pathname);
   const [recovery, setRecovery] = useState(initialRecovery);
   const {
     session,
@@ -171,31 +219,33 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
     logout: endSession,
   } = useAuth();
   const [workspaceId, setWorkspaceId] = useState(
-    localStorage.getItem("active-workspace") || "",
+    localStorage.getItem(PCM_STORAGE_KEYS.ACTIVE_WORKSPACE) || "",
   );
-  const [route, setRoute] = useState<Route>(hashRoute());
   const [dark, setDark] = useTheme();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [drawer, setDrawer] = useState(false);
+  const [knownVersions, setKnownVersions] = useState<Record<string, number>>(
+    {},
+  );
+  const [exportVersions, setExportVersions] = useState<
+    Record<string, number>
+  >({});
   const [newWorkspace, setNewWorkspace] = useState(false);
   const workspaceOpener = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [editorRequest, setEditorRequest] = useState<{ workspaceId: string; card?: Card }>();
   const [simulatedRole, setSimulatedRole] = useState<SimulatedRole>("owner");
   const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const rememberVersions = useCallback((versions: Record<string, number>) => {
+    setKnownVersions((previous) => ({ ...previous, ...versions }));
+  }, []);
   const navigate = useCallback((next: Route) => {
-    location.hash = next;
-    setRoute(next);
-    setMenu(false);
-  }, []);
+    navigateTo(`/${next}`);
+  }, [navigateTo]);
   useEffect(() => {
-    const changed = () => setRoute(hashRoute());
-    window.addEventListener("hashchange", changed);
-    window.addEventListener("popstate", changed);
-    return () => {
-      window.removeEventListener("hashchange", changed);
-      window.removeEventListener("popstate", changed);
-    };
-  }, []);
+    setMenu(false);
+  }, [location.pathname]);
   useEffect(() => {
     if (!menu) return;
     const close = (event: KeyboardEvent) => {
@@ -208,12 +258,16 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
     if (!session) {
       setSelected(new Set());
       setDrawer(false);
+      setKnownVersions({});
+      setExportVersions({});
       setNewWorkspace(false);
     }
   }, [session]);
   useEffect(() => {
     setSelected(new Set());
     setDrawer(false);
+    setKnownVersions({});
+    setExportVersions({});
   }, [workspaceId]);
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -238,6 +292,17 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
     session?.workspaces[0];
   const safety = useWorkspaceSafety(workspace, session?.user);
   const locked = !!safety.state?.locked;
+  const commandAvailable = !!session?.user.onboarded && safety.ready && !locked;
+  useGlobalCommandShortcut(commandAvailable, setCommandOpen);
+  useEffect(() => {
+    if (session && ["/login", "/register", "/oauth/callback"].includes(location.pathname)) {
+      navigateTo("/dashboard", { replace: true });
+    }
+    if (!loading && !connectionError && !session && !["/login", "/register", "/verify-email"].includes(location.pathname)) {
+      const legacyRegister = !window.location.hash && window.location.pathname === "/register";
+      navigateTo(legacyRegister ? "/register" : "/login", { replace: true });
+    }
+  }, [connectionError, loading, location.pathname, navigateTo, session]);
   useEffect(() => {
     if (
       recovery &&
@@ -249,6 +314,7 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
     if (locked) {
       setDrawer(false);
       setSelected(new Set());
+      setExportVersions({});
     }
   }, [locked]);
   useEffect(() => {
@@ -300,6 +366,8 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
           border: "1px solid var(--line)",
           borderRadius: 12,
           fontSize: 13,
+          maxWidth: "min(350px, calc(100vw - 32px))",
+          overflowWrap: "anywhere",
         },
       }}
     />
@@ -336,14 +404,11 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
       </div>
     );
 
-  if (route === "verify-email")
-    return <><EmailVerificationPage />{toaster}</>;
-
   if (!session || !workspace)
     return (
       <>
         {toaster}
-        <ProtectedRoute fallback={<Auth />}>{null}</ProtectedRoute>
+        <Auth allowBetaFeatures={betaUnlocked} />
       </>
     );
   const gated = !session.user.onboarded;
@@ -358,24 +423,25 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
         ? 12000
         : 5000;
   return (
+    <OpenRouterProvider key={session.user.id + ":" + workspace.id} workspace={workspace} user={session.user}>
     <div className="app-layout">
       {toaster}
       {gated && (
         <OnboardingSurveyModal onComplete={finishOnboarding} busy={onboardingBusy} />
       )}
-      {!locked && <MobileWarning />}
       {menu && (
         <button
           aria-label="Закрити меню"
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 lg:hidden"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 md:hidden"
           onClick={() => setMenu(false)}
         />
       )}
       <aside className={`sidebar ${menu ? "mobile-open" : ""}`}>
         <a
           className="sidebar-brand flex items-center gap-3"
-          href="#products"
+          href="#/products"
           aria-label="PCM Enterprise — каталог"
+          onClick={() => setMenu(false)}
         >
           <span className="logo-mark">
             <Boxes size={22} />
@@ -397,7 +463,7 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
             value={workspace.id}
             onChange={(e) => {
               setWorkspaceId(e.target.value);
-              localStorage.setItem("active-workspace", e.target.value);
+              localStorage.setItem(PCM_STORAGE_KEYS.ACTIVE_WORKSPACE, e.target.value);
             }}
           >
             {session.workspaces.map((w) => (
@@ -410,6 +476,7 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
         </div>
         <button
           className="text-xs text-muted flex items-center gap-2 px-3 py-3 mb-5 hover:text-brand"
+          disabled={!safety.ready || locked}
           onClick={(event) => {
             workspaceOpener.current = event.currentTarget;
             setNewWorkspace(true);
@@ -419,22 +486,20 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
         </button>
         <nav aria-label="Основна навігація" className="space-y-1">
           {routes.map((item) => {
-            const isWorkerPortal = item.id === "worker";
-            const canAccessWorker = isWorkerPortal
-              ? !session.user.is_guest &&
-                ["owner", "admin", "manager", "packer", "viewer"].includes(workspace.role || "")
-              : true;
-            if (isWorkerPortal && !canAccessWorker) return null;
             return (
               <button
                 key={item.id}
                 className={`nav-link ${(!gated && route === item.id) || (gated && item.id === "library") ? "active" : ""}`}
                 disabled={
                   (gated && item.id !== "library") ||
+                  (!safety.ready && item.id !== "library") ||
                   (item.id === "logs" && !can(workspace, "products:export")) ||
-                  (isWorkerPortal && !canAccessWorker)
+                  (item.id === "inventory" && !can(workspace, "inventory:read"))
                 }
-                onClick={() => navigate(item.id)}
+                onClick={() => {
+                  setMenu(false);
+                  navigate(item.id);
+                }}
               >
                 <item.icon size={18} />
                 {item.label}
@@ -471,7 +536,10 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
             <button
               className="text-xs text-brand font-semibold mt-3 flex items-center gap-1"
               disabled={gated}
-              onClick={() => navigate("billing")}
+              onClick={() => {
+                setMenu(false);
+                navigate("billing");
+              }}
             >
               Переглянути тарифи <ArrowRight size={12} />
             </button>
@@ -503,21 +571,28 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
       </aside>
       <div className="main-shell">
         <header className="topbar">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
-              className="icon-btn lg:hidden"
+              className="icon-btn shrink-0 md:hidden"
               aria-label="Відкрити меню"
+              aria-expanded={menu}
               onClick={() => setMenu(true)}
             >
               <Menu size={20} />
             </button>
+            <span className="shrink-0 text-sm font-bold md:hidden">PCM</span>
             <span className="text-xs text-muted hidden xl:inline">
               Робочий простір
             </span>
             <span className="text-xs text-muted hidden sm:inline">/</span>
-            <span className="text-xs font-medium">{currentTitle}</span>
+            <span className="truncate text-xs font-medium">{currentTitle}</span>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-4">
+            {commandAvailable && (
+              <button className="icon-btn" type="button" aria-label="Швидкий пошук" onClick={() => setCommandOpen(true)}>
+                <Search size={18} />
+              </button>
+            )}
             <label
               className="role-switcher"
               title="Змінює лише демонстраційні права в Кабінеті керування"
@@ -566,9 +641,9 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
             </span>
           </div>
         </header>
-        <main className="workspace-content">
+        <main id="content" className="workspace-content">
           <div className="route-view" key={`${workspace.id}:${route}`}>
-            {!gated && !locked && (
+            {!gated && safety.ready && !locked && (
               <Mascot route={route} workspace={workspace} user={session.user} />
             )}
             {locked && safety.state ? (
@@ -586,21 +661,59 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
                   }
                 }}
               />
+            ) : !safety.ready ? (
+              <section
+                className="panel mx-auto max-w-xl p-8 text-center"
+                role="status"
+                aria-live="polite"
+              >
+                <div className="section-kicker">ПЕРЕВІРКА ЗАХИСТУ</div>
+                <h1 className="mt-3 text-xl font-semibold">
+                  Перевіряємо безпеку робочого простору
+                </h1>
+                {safety.error ? (
+                  <>
+                    <p role="alert" className="mt-3 text-sm text-muted">
+                      {safety.error}
+                    </p>
+                    <button
+                      className="btn-primary mt-5"
+                      onClick={() => void safety.refresh().catch(showError)}
+                    >
+                      Повторити перевірку
+                    </button>
+                  </>
+                ) : (
+                  <p className="mt-3 text-sm text-muted">
+                    Приватні дані будуть доступні після підтвердження стану захисту.
+                  </p>
+                )}
+              </section>
             ) : gated || route === "library" ? (
               <Library
                 onComplete={gated ? finishOnboarding : undefined}
                 busy={onboardingBusy}
               />
-            ) : route === "products" ? (
+            ) : route === "products" || route === "dashboard" ? (
               <Products
-                key={workspace.id}
+                key={`${session.user.id}:${workspace.id}:${workspace.role}`}
                 user={session.user}
                 workspace={workspace}
+                dashboard={route === "dashboard"}
+                editorRequest={editorRequest?.workspaceId === workspace.id ? editorRequest : undefined}
+                onEditorRequestHandled={() => setEditorRequest(undefined)}
                 selected={selected}
                 setSelected={setSelected}
-                onExport={() => setDrawer(true)}
+                knownVersions={knownVersions}
+                onVersionsChange={rememberVersions}
+                onExport={(versions) => {
+                  setExportVersions(versions);
+                  setDrawer(true);
+                }}
                 onUsage={() => refresh().catch((e) => showError(e))}
               />
+            ) : route === "inventory" ? (
+              <Inventory key={workspace.id} workspace={workspace} />
             ) : route === "admin" ? (
               <Administration
                 role={simulatedRole}
@@ -655,8 +768,11 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
                 onTheme={setDark}
                 onProfileChange={() => refresh().catch((e) => showError(e))}
               />
-            ) : route === "worker" ? (
-              <WorkerApp key={workspace.id} workspaceId={workspace.id} />
+            ) : route !== "logs" ? (
+              <section className="panel p-6">
+                <h1 className="text-xl font-semibold">Сторінку не знайдено</h1>
+                <button className="btn-primary mt-4" onClick={() => navigate("products")}>Повернутися до каталогу</button>
+              </section>
             ) : !can(workspace, "products:export") ? (
               <p role="status" className="panel p-6 text-sm">
                 Журнал операцій доступний Owner і Manager. Каталог та ручне
@@ -674,15 +790,16 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
           </span>
         </footer>
       </div>
-      {drawer && !locked && (
+      {drawer && safety.ready && !locked && (
         <ExportDrawer
           workspace={workspace}
           user={session.user}
           selected={selected}
+          versions={exportVersions}
           onClose={() => setDrawer(false)}
         />
       )}{" "}
-      {newWorkspace && (
+      {newWorkspace && safety.ready && !locked && (
         <WorkspaceModal
           guest={session.user.is_guest}
           onClose={closeWorkspace}
@@ -694,14 +811,30 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
             const fresh = await refresh();
             if (!fresh.workspaces.some((item) => item.id === id))
               throw new Error("Створений простір ще не доступний");
-            localStorage.setItem("active-workspace", id);
+            localStorage.setItem(PCM_STORAGE_KEYS.ACTIVE_WORKSPACE, id);
             setWorkspaceId(id);
             setNewWorkspace(false);
             navigate("products");
           }}
         />
       )}
-      {!gated && !locked && (
+      {commandAvailable && commandOpen && (
+        <CommandPalette
+          key={`command:${workspace.id}`}
+          workspace={workspace}
+          userId={session.user.id}
+          onClose={() => setCommandOpen(false)}
+          onSelectProduct={(card) => {
+            setEditorRequest({ workspaceId: workspace.id, card });
+            navigate("products");
+          }}
+          onCreate={() => {
+            setEditorRequest({ workspaceId: workspace.id });
+            navigate("products");
+          }}
+        />
+      )}
+      {!gated && safety.ready && !locked && (
         <Copilot
           key={workspace.id}
           workspace={workspace}
@@ -716,6 +849,7 @@ function WorkspaceApp({ initialRecovery }: { initialRecovery: RecoveryLink | nul
         />
       )}
     </div>
+    </OpenRouterProvider>
   );
 }
 

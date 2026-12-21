@@ -2,6 +2,7 @@ import { showError } from "./notices";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   lazy,
@@ -29,7 +30,7 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { json, request, workspacePath } from "./api";
-import { Spinner, Status } from "./components";
+import { Modal, Spinner, Status } from "./components";
 import { GenerationModal } from "./GenerationModal";
 import { SupplierImports } from "./SupplierImports";
 import { ProductHistory } from "./ProductHistory";
@@ -48,15 +49,39 @@ import {
 import { plainToHtml } from "./productEditorUtils";
 import { ProductCards } from "./ProductCards";
 import { BulkActionsToolbar } from "./BulkActionsToolbar";
+import { BatchEnrichmentModal } from "./BatchEnrichmentModal";
 import { demoCatalog, originLabels } from "./demoCatalog";
+import {
+  cachedServerProducts, discardPendingProduct, loadProducts, pendingProducts, removeProducts,
+  restoreCatalog, retryPendingProducts, saveProducts, persistProduct,
+} from "./productStorageService";
+import { formatUAH, pluralizeUk } from "./formatters";
+import { copyCachedPhotos, removeCachedPhotos } from "./imageStorageService";
+import { CatalogPagination, getPageSize } from "./CatalogPagination";
+import { CatalogQuickStart } from "./CatalogQuickStart";
+import { demoProducts } from "./demoProducts";
+import { formatPercent, calculateProductMetrics } from "./financeUtils";
+import { productStatus, toProduct } from "./pcmProduct";
+import { validateProductForMarketplaces } from "./validateProductForMarketplaces";
+import { ValidationIssues } from "./ValidationIssues";
+import { restrictedAction, usePermissions } from "./usePermissions";
 import {
   cardInput,
   type BatchState,
   type Card,
-  type ProductCard,
+  type ProductStatus,
+  type ValidationIssue,
   type User,
   type Workspace,
 } from "./types";
+
+type CatalogSort = "title" | "sku" | "category" | "price" | "cost_price" | "stock" | "margin" | "status";
+
+const numericColumns = new Set<CatalogSort>(["price", "cost_price", "stock", "margin"]);
+const headings: [CatalogSort, string][] = [
+  ["sku", "Артикул"], ["category", "Категорія"], ["price", "Ціна"],
+  ["cost_price", "Собівартість"], ["stock", "Залишок"], ["margin", "Маржа"], ["status", "Статус"],
+];
 
 const ProductEditor = lazy(() =>
   import("./ProductEditor").then((module) => ({
@@ -70,26 +95,41 @@ export function Products({
   selected,
   setSelected,
   onExport,
+  knownVersions,
+  onVersionsChange,
   onUsage,
+  editorRequest,
+  onEditorRequestHandled,
+  dashboard = false,
 }: {
   user: User;
   workspace: Workspace;
   selected: Set<string>;
   setSelected: (ids: Set<string>) => void;
-  onExport: () => void;
+  onExport: (versions: Record<string, number>) => void;
+  knownVersions: Record<string, number>;
+  onVersionsChange: (versions: Record<string, number>) => void;
   onUsage: () => void;
+  editorRequest?: { card?: Card };
+  onEditorRequestHandled: () => void;
+  dashboard?: boolean;
 }) {
-  const [cards, setCards] = useState<Card[]>([]);
+  const cacheScope = useMemo(() => ({ workspaceId: workspace.id, userId: user.id, role: workspace.role }), [workspace.id, workspace.role, user.id]);
+  const [pageSize, setPageSize] = useState(getPageSize);
+  const [cards, setCards] = useState<Card[]>(() => loadProducts(cacheScope).slice(0, pageSize));
   const cardsRef = useRef(cards);
   const saving = useRef(Promise.resolve());
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState(() => loadProducts(cacheScope).length);
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [source, setSource] = useState("");
   const [category, setCategory] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ProductStatus | "">("");
+  const [sort, setSort] = useState<{ column: CatalogSort; direction: "asc" | "desc" }>();
   const [view, setView] = useState<"table" | "grid">("table");
   const [demo, setDemo] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
   const [summary, setSummary] = useState<{
     total: number;
     ready: number;
@@ -100,6 +140,12 @@ export function Products({
   const [error, setError] = useState("");
   const [create, setCreate] = useState(false);
   const [editCard, setEditCard] = useState<Card | undefined>();
+  const [editIssue, setEditIssue] = useState<ValidationIssue>();
+  const [editImages, setEditImages] = useState(false);
+  const [queuedWarnings, setQueuedWarnings] = useState<string[]>([]);
+  const [pendingCount, setPendingCount] = useState(() => pendingProducts(cacheScope).length);
+  const recoveryLock = useRef<Promise<Card[]> | null>(null);
+  const permissions = usePermissions(workspace);
   const [generate, setGenerate] = useState(false);
   const [history, setHistory] = useState(false);
   const preview = useProductPreview();
@@ -120,14 +166,48 @@ export function Products({
   }, []);
   const sequence = useRef(0);
   const scope = workspacePath(workspace.id);
+  async function loadDemoProducts() {
+    if (demoBusy || !permissions.canCreateProduct) return;
+    setDemoBusy(true);
+    try {
+      const { items } = await request<{ items: Card[] }>(`${scope}/products/catalog/demo`, json("POST", { cards: demoProducts(window.location.origin) }));
+      saveProducts(cacheScope, items);
+      publish(items);
+      setTotal(items.length);
+      await load();
+      onUsage();
+      toast.success("Додано 5 демо-товарів");
+    } catch (cause) {
+      showError(cause);
+    } finally {
+      setDemoBusy(false);
+    }
+  }
+  function edit(card: Card, issue?: ValidationIssue, images = false) {
+    preview.hide();
+    setEditCard(card);
+    setEditIssue(issue);
+    setEditImages(images);
+  }
+  const publish = useCallback((items: Card[]) => {
+    cardsRef.current = items;
+    setCards(items);
+    onVersionsChange(Object.fromEntries(items.map((card) => [card.id, card.version])));
+  }, [onVersionsChange]);
   useEffect(() => {
-    if (dirtyCount > 0) return;
+    if (!editorRequest) return;
+    if (editorRequest.card) edit(editorRequest.card);
+    else if (permissions.canCreateProduct) setCreate(true);
+    onEditorRequestHandled();
+  }, [editorRequest, onEditorRequestHandled]);
+  useEffect(() => {
+    if (dirtyCount > 0 || query === search) return;
     const timer = setTimeout(() => {
       setSearch(query);
       setOffset(0);
     }, 250);
     return () => clearTimeout(timer);
-  }, [query, dirtyCount]);
+  }, [query, search, dirtyCount]);
   const load = useCallback(async () => {
     const requestId = ++sequence.current;
     setLoading(true);
@@ -137,23 +217,80 @@ export function Products({
         items: Card[];
         total: number;
         summary?: NonNullable<typeof summary>;
-      }>(
-        `${scope}/products?q=${encodeURIComponent(search)}&offset=${offset}&limit=50&source=${encodeURIComponent(source)}&category=${encodeURIComponent(category)}`,
-      );
+      } | Card[]>(`${scope}/products?${new URLSearchParams({
+        q: search, offset: String(offset), limit: String(pageSize), source, category,
+        status: statusFilter, sort: sort?.column || "", direction: sort?.direction || "asc",
+      })}`);
       if (requestId !== sequence.current) return;
-      cardsRef.current = data.items;
-      setCards(data.items);
-      setTotal(data.total);
-      setSummary(data.summary || null);
+      const page = Array.isArray(data) ? { items: data, total: data.length } : data;
+      const unfiltered = !search && !source && !category && !statusFilter;
+      const baseline = cachedServerProducts(cacheScope);
+      if (unfiltered && !page.total && baseline.length && permissions.canCreateProduct) {
+        if (!recoveryLock.current) {
+          recoveryLock.current = restoreCatalog(cacheScope, baseline).then(({ restored, items }) => {
+            saveProducts(cacheScope, restored ? items : [], true);
+            return restored ? items : [];
+          }).finally(() => { recoveryLock.current = null; });
+        }
+        const recovered = await recoveryLock.current;
+        if (requestId !== sequence.current) return;
+        page.items = recovered.slice(0, pageSize);
+        page.total = recovered.length;
+      } else {
+        saveProducts(cacheScope, page.items, unfiltered && page.total <= pageSize && offset === 0);
+      }
+      if (offset && offset >= page.total) {
+        setOffset(Math.max(0, (Math.ceil(page.total / pageSize) - 1) * pageSize));
+      }
+      const queued = pendingProducts(cacheScope);
+      const matches = queued.filter((card) =>
+        (!search || `${card.title} ${card.sku}`.toLocaleLowerCase("uk").includes(search.toLocaleLowerCase("uk"))) &&
+        (!source || card.origin === source) && (!category || card.category === category) &&
+        (!statusFilter || productStatus(card.status) === statusFilter),
+      );
+      const queuedIds = new Set(matches.map((card) => card.id));
+      publish([
+        ...(offset === 0 ? matches : []),
+        ...page.items.filter((card) => !queuedIds.has(card.id)),
+      ].slice(0, pageSize));
+      setPendingCount(queued.length);
+      setTotal(page.total + matches.filter((card) => !baseline.some((item) => item.id === card.id) &&
+        !page.items.some((item) => item.id === card.id)).length);
+      setSummary(page.summary || null);
     } catch (e) {
-      if (requestId === sequence.current) setError((e as Error).message);
+      if (requestId === sequence.current) {
+        setError((e as Error).message);
+        if (!search && !source && !category && !statusFilter) {
+          const cached = loadProducts(cacheScope);
+          publish(cached.slice(offset, offset + pageSize));
+          setTotal(cached.length);
+        }
+      }
     } finally {
       if (requestId === sequence.current) setLoading(false);
     }
-  }, [scope, search, offset, source, category]);
+  }, [scope, search, offset, source, category, statusFilter, sort, pageSize, publish, cacheScope, permissions.canCreateProduct]);
   useEffect(() => {
     load();
   }, [load]);
+  const loadCurrent = useRef(load);
+  loadCurrent.current = load;
+  useEffect(() => {
+    if (!permissions.canEditContent && !permissions.canCreateProduct) return;
+    let active = true;
+    const retry = async () => {
+      if (!pendingProducts(cacheScope).length) return;
+      const warnings = await retryPendingProducts(cacheScope);
+      if (!active) return;
+      setQueuedWarnings(warnings);
+      setPendingCount(pendingProducts(cacheScope).length);
+      await loadCurrent.current();
+    };
+    void retry();
+    const timer = window.setInterval(() => void retry(), 20_000);
+    window.addEventListener("online", retry);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("online", retry); };
+  }, [cacheScope, permissions.canEditContent, permissions.canCreateProduct]);
   useEffect(() => {
     const listener = () => load();
     window.addEventListener("catalog-updated", listener);
@@ -189,14 +326,26 @@ export function Products({
       ) {
         throw new Error("Спочатку виправте незбережені зміни в комірках");
       }
-      onExport();
+      const versionEntries = [...selected].map((id) => {
+        const current = cardsRef.current.find((card) => card.id === id);
+        const version = current?.version ?? knownVersions[id];
+        if (
+          typeof version !== "number" ||
+          !Number.isSafeInteger(version) ||
+          version < 1
+        )
+          throw new Error("Оновіть каталог перед експортом вибраних товарів");
+        return [id, version] as const;
+      });
+      const versions = Object.fromEntries(versionEntries);
+      onExport(versions);
     } catch (cause) {
       showError(cause);
     } finally {
       exportLock.current = false;
       setExporting(false);
     }
-  }, [onExport, preview.hide, workspace, demo]);
+  }, [onExport, preview.hide, workspace, demo, selected, knownVersions]);
   useEffect(() => {
     const listener = () => {
       void openExport();
@@ -217,9 +366,9 @@ export function Products({
             Number(value.replace(",", ".")) < 0)
         )
           throw new Error("Вкажіть невід’ємну ціну, до 2 знаків після коми");
-        const updated = await request<Card>(
-          `${scope}/products/${id}`,
-          json("PUT", {
+        const { card: updated } = await persistProduct(
+          cacheScope,
+          {
             ...cardInput(current),
             [field]:
               field === "price"
@@ -242,13 +391,12 @@ export function Products({
                   },
                 }
               : {}),
-            version: current.version,
-          }),
+          },
+          current, current.version,
         );
-        cardsRef.current = cardsRef.current.map((c) =>
-          c.id === id ? updated : c,
-        );
-        setCards(cardsRef.current);
+        const next = cardsRef.current.map((c) => c.id === id ? updated : c);
+        publish(next);
+        setPendingCount(pendingProducts(cacheScope).length);
         return updated[field] ?? "";
       });
     saving.current = operation.then(
@@ -259,7 +407,9 @@ export function Products({
   }
   async function duplicate(card: Card) {
     try {
-      await request(`${scope}/products/${card.id}/duplicate`, json("POST"));
+      const copied = await request<Card>(`${scope}/products/${card.id}/duplicate`, json("POST"));
+      await copyCachedPhotos(card.image_urls, copied.image_urls);
+      saveProducts(cacheScope, [copied]);
       toast.success("Товар дубльовано");
       await load();
       onUsage();
@@ -273,6 +423,8 @@ export function Products({
       return;
     try {
       await request(`${scope}/products/${card.id}`, json("DELETE"));
+      removeProducts(cacheScope, [card.id]);
+      void removeCachedPhotos(card.image_urls);
       const next = new Set(selected);
       next.delete(card.id);
       setSelected(next);
@@ -284,63 +436,66 @@ export function Products({
     }
   }
   const [bulkBusy, setBulkBusy] = useState(false);
+  const bulkLock = useRef(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [enrichIds, setEnrichIds] = useState<string[]>();
 
-  async function bulkUpdate(updates: Partial<ProductCard>) {
-    if (!selected.size || !updates.status) return;
-    setBulkBusy(true);
-    try {
-      await request(`${scope}/products/bulk`, json("PATCH", {
-        updates: cards
-          .filter((card) => selected.has(card.id))
-          .map((card) => ({ id: card.id, version: card.version, status: updates.status })),
-      }));
-      toast.success("Статус оновлено для обраних товарів");
-      await load();
-    } catch (e) {
-      showError(e);
-    } finally {
-      setBulkBusy(false);
+  async function resolveEnrichment(ids: string[], signal: AbortSignal) {
+    await saving.current;
+    signal.throwIfAborted();
+    const cached = new Map(loadProducts(cacheScope).map((card) => [card.id, card]));
+    const products: Card[] = [];
+    for (const id of ids) {
+      const current = cardsRef.current.find((card) => card.id === id) || cached.get(id);
+      products.push(current ?? await request<Card>(scope + "/products/" + encodeURIComponent(id), { signal }));
     }
+    return products;
   }
 
-  async function bulkDuplicate() {
-    if (!selected.size) return;
+  async function bulkAction(action: "status" | "duplicate" | "delete", status?: string) {
+    if (!selected.size || bulkLock.current) return;
+    bulkLock.current = true;
     setBulkBusy(true);
     try {
-      await Promise.all(
-        cards
-          .filter((card) => selected.has(card.id))
-          .slice(0, 50)
-          .map((card) => request(`${scope}/products/${card.id}/duplicate`, json("POST"))),
-      );
-      toast.success("Обрані товари дубльовано");
+      const card_ids = [...selected];
+      const versions = Object.fromEntries(card_ids.map((id) => [id, cardsRef.current.find((card) => card.id === id)?.version ?? knownVersions[id]]));
+      if (Object.values(versions).some((version) => !version)) throw new Error("Оновіть каталог і повторіть вибір товарів");
+      let next: Card[];
+      if (action === "status") {
+        const apiStatus = status === "active" ? "confirmed" : status;
+        const { updated } = await request<{ updated: Card[] }>(`${scope}/products/batch/actions/status`, json("PATCH", {
+          updates: card_ids.map((id) => ({ id, version: versions[id], status: apiStatus })),
+        }));
+        const changed = new Map(updated.map((item) => [item.id, item]));
+        next = cardsRef.current.map((item) => changed.get(item.id) ?? item);
+        saveProducts(cacheScope, updated);
+        toast.success(`Статус оновлено для ${updated.length} ${pluralizeUk(updated.length, ["товару", "товарів", "товарів"])}`);
+      } else if (action === "duplicate") {
+        const { items, sources } = await request<{ items: Card[]; sources: Record<string, string> }>(`${scope}/products/batch/actions/duplicate`, json("POST", { card_ids, versions }));
+        const originals = new Map(loadProducts(cacheScope).map((card) => [card.id, card]));
+        await Promise.all(items.map((item) => copyCachedPhotos(originals.get(sources[item.id])?.image_urls || [], item.image_urls)));
+        next = [...items, ...cardsRef.current];
+        saveProducts(cacheScope, items);
+        setOffset(0);
+        toast.success(`Продубльовано ${items.length} ${pluralizeUk(items.length, ["товар", "товари", "товарів"])}`);
+      } else {
+        const { deleted } = await request<{ deleted: string[] }>(`${scope}/products/batch/actions/delete`, json("POST", { card_ids, versions }));
+        const removed = new Set(deleted);
+        const removedCards = cardsRef.current.filter((card) => removed.has(card.id));
+        next = cardsRef.current.filter((card) => !removed.has(card.id));
+        removeProducts(cacheScope, deleted);
+        void removeCachedPhotos(removedCards.flatMap((card) => card.image_urls));
+        toast.success("Обрані товари переміщено до кошика");
+      }
+      publish(next);
       setSelected(new Set());
+      setConfirmDelete(false);
       await load();
       onUsage();
     } catch (e) {
       showError(e);
     } finally {
-      setBulkBusy(false);
-    }
-  }
-
-  async function bulkDelete() {
-    if (!selected.size) return;
-    if (!window.confirm(`Перемістити ${selected.size} товарів до кошика?`)) return;
-    setBulkBusy(true);
-    try {
-      await Promise.all(
-        cards
-          .filter((card) => selected.has(card.id))
-          .map((card) => request(`${scope}/products/${card.id}`, json("DELETE"))),
-      );
-      toast.success("Обрані товари переміщено до кошика");
-      setSelected(new Set());
-      await load();
-      onUsage();
-    } catch (e) {
-      showError(e);
-    } finally {
+      bulkLock.current = false;
       setBulkBusy(false);
     }
   }
@@ -349,7 +504,13 @@ export function Products({
   useEffect(() => {
     if (selectAll.current)
       selectAll.current.indeterminate = someChecked && !allChecked;
-  }, [allChecked, someChecked]);
+  }, [allChecked, someChecked, view, demo, cards.length]);
+  useEffect(() => {
+    if (loading || error || search || source || category || statusFilter || offset || total > pageSize) return;
+    const ids = new Set(cards.map((card) => card.id));
+    const next = new Set([...selected].filter((id) => ids.has(id)));
+    if (next.size !== selected.size) setSelected(next);
+  }, [cards, loading, error, search, source, category, statusFilter, offset, total, pageSize, selected, setSelected]);
   const previewCard = cards.find((card) => card.id === preview.target?.id);
   const demoCards = demoCatalog.filter(
     (card) =>
@@ -390,11 +551,15 @@ export function Products({
         <div>
           <div className="section-kicker">ВАШ АСОРТИМЕНТ</div>
           <h1 className="page-title mt-2">
-            Каталог товарів{" "}
+            {dashboard ? "Дашборд" : "Каталог товарів"}{" "}
             <span className="count-pill">
               {demo ? demoCards.length : total}
             </span>
           </h1>
+          <p role="status" className="mt-1 text-xs text-muted">
+            {pendingCount ? `Збережено на цьому пристрої · очікує синхронізації: ${pendingCount}`
+              : loading || bulkBusy ? "Збереження…" : error ? "Показано локальну копію" : "Усі зміни збережено"}
+          </p>
           <p className="text-muted text-sm mt-2">
             Ваші товари. Усі канали продажів. Один робочий простір.
           </p>
@@ -431,10 +596,10 @@ export function Products({
               onUsage();
             }}
           />
-          <button className="btn-secondary" onClick={() => setCreate(true)}>
+          <button className="btn-secondary" disabled={!permissions.canCreateProduct} title={!permissions.canCreateProduct ? restrictedAction : undefined} onClick={() => setCreate(true)}>
             <Plus size={16} /> Додати товар
           </button>
-          <button className="btn-primary" onClick={() => setGenerate(true)}>
+          <button className="btn-primary" disabled={!permissions.canCreateProduct} title={!permissions.canCreateProduct ? restrictedAction : undefined} onClick={() => setGenerate(true)}>
             <Sparkles size={16} /> Згенерувати з AI
           </button>
         </div>
@@ -452,6 +617,7 @@ export function Products({
         </div>
         <button
           className="text-brand text-sm font-semibold ml-auto whitespace-nowrap hidden xl:block"
+          disabled={!permissions.canCreateProduct}
           onClick={() => setGenerate(true)}
         >
           Спробувати AI →
@@ -535,6 +701,13 @@ export function Products({
         </div>
         <div className="catalog-filters">
           <SlidersHorizontal size={15} className="text-muted hidden sm:block" />
+          <label className="filter-control">Статус
+            <select aria-label="Фільтр за статусом" value={statusFilter} disabled={demo || dirtyCount > 0 || exporting}
+              onChange={(event) => { setStatusFilter(event.target.value as ProductStatus | ""); setOffset(0); }}>
+              <option value="">Всі статуси</option><option value="active">Активний</option>
+              <option value="draft">Чернетка</option><option value="archived">Архів</option>
+            </select>
+          </label>
           <label className="filter-control">
             Джерело
             <select
@@ -650,27 +823,36 @@ export function Products({
             </button>
           </div>
         )}
+        {queuedWarnings.length > 0 && (
+          <div className="error-banner m-4">
+            {queuedWarnings.map((warning) => <p key={warning}>{warning}</p>)}
+            <button className="underline" onClick={() => {
+              if (!window.confirm("Видалити локальні зміни, які не прийняв сервер?")) return;
+              for (const card of pendingProducts(cacheScope)) {
+                if (queuedWarnings.some((warning) => warning.startsWith(card.sku + " ·"))) discardPendingProduct(cacheScope, card.id);
+              }
+              setQueuedWarnings([]);
+              void load();
+            }}>Видалити відхилені зміни</button>
+          </div>
+        )}
         {!demo && (
           <BulkActionsToolbar
             selectedCount={selected.size}
-            selectedProducts={cards
-              .filter((card) => selected.has(card.id))
-              .map((card) => ({
-                id: card.id,
-                sku: card.sku,
-                description: card.description,
-                status: card.status,
-                image_url: card.image_url,
-                marketplace_readiness: card.marketplace_readiness,
-                name: card.title,
-                price: card.price == null ? null : Number(card.price),
-                stock_quantity: card.stock ?? null,
-              }))}
-            onBulkUpdate={bulkUpdate}
-            onBulkDelete={bulkDelete}
-            onBulkDuplicate={bulkDuplicate}
+            allowed={{ status: can(workspace, "products:review"), duplicate: permissions.canCreateProduct, export: can(workspace, "products:export"), delete: permissions.canDeleteProduct }}
+            onBulkUpdate={async ({ status }) => { if (status) await bulkAction("status", status); }}
+            onBulkDelete={async () => setConfirmDelete(true)}
+            onBulkDuplicate={() => bulkAction("duplicate")}
             onBulkExport={async () => { await openExport(); }}
             onClearSelection={() => setSelected(new Set())}
+            canAutofill={permissions.canEditContent}
+            onBulkAutofill={() => {
+              if (exporting || dirtyCount) {
+                toast.error("Завершіть поточну дію перед автозаповненням.");
+                return;
+              }
+              setEnrichIds([...selected]);
+            }}
             busy={bulkBusy}
           />
         )}
@@ -688,13 +870,15 @@ export function Products({
             cards={cards}
             selected={selected}
             onSelect={toggleSelection}
-            onEdit={setEditCard}
-            canEdit={!exporting && can(workspace, "products:write")}
+            onEdit={edit}
+            onPhoto={(card) => edit(card, undefined, true)}
+            onIssue={edit}
+            canEdit={!exporting && (permissions.canEditContent || permissions.canEditStockOnly)}
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="w-full overflow-x-auto rounded-xl">
             <table
-              className="data-table"
+              className="data-table min-w-[780px]"
               aria-label="Редактор каталогу товарів"
               aria-busy={loading}
             >
@@ -703,7 +887,10 @@ export function Products({
                   <th className="w-10">
                     <input
                       type="checkbox"
-                      ref={selectAll}
+                      ref={(input) => {
+                        selectAll.current = input;
+                        if (input) input.indeterminate = someChecked && !allChecked;
+                      }}
                       aria-label="Вибрати всі товари на сторінці"
                       checked={allChecked}
                       onChange={() => {
@@ -715,11 +902,9 @@ export function Products({
                       }}
                     />
                   </th>
-                  <th>ТОВАР</th>
-                  <th>АРТИКУЛ</th>
+                  {renderSort("title", "Товар")}
                   <th className="min-w-64">ОПИС</th>
-                  <th className="text-right">ЦІНА</th>
-                  <th>СТАТУС</th>
+                  {headings.map(([column, label]) => renderSort(column, label))}
                   <th />
                 </tr>
               </thead>
@@ -793,19 +978,19 @@ export function Products({
                           }
                         >
                           <ProductImage
-                            src={card.image_url || card.image_urls[0]}
+                            src={card.image_urls[0] || card.image_url}
                             title={card.title}
                           />
                         </button>
                         <div className="min-w-0 flex-1">
-                          <DraftCell
+                          {permissions.canEditContent ? <DraftCell
                             card={card}
                             field="title"
                             user={user}
                             onSave={saveCell}
                             register={register}
                             onDirty={onDirty}
-                          />
+                          /> : <span className="block truncate" title={card.title}>{card.title}</span>}
                           <span className="text-xs text-muted px-2">
                             {card.category || "Без категорії"}
                           </span>
@@ -817,32 +1002,34 @@ export function Products({
                         </div>
                       </div>
                     </td>
-                    <td className="font-mono text-xs whitespace-nowrap">
-                      {card.sku}
-                    </td>
                     <td>
-                      <DraftCell
+                      {permissions.canEditContent ? <DraftCell
                         card={card}
                         field="description"
                         user={user}
                         onSave={saveCell}
                         register={register}
                         onDirty={onDirty}
-                      />
+                      /> : <span className="line-clamp-2" title={card.description}>{card.description}</span>}
                     </td>
-                    <td className="w-32">
-                      <DraftCell
+                    <td><span className="block max-w-[140px] truncate font-mono text-xs" title={card.sku}>{card.sku}</span></td>
+                    <td><span className="block max-w-[140px] truncate" title={card.category}>{card.category || "—"}</span></td>
+                    <td className="w-32 text-right tabular-nums">
+                      {permissions.canEditPricingAndCost ? <DraftCell
                         card={card}
                         field="price"
                         user={user}
                         onSave={saveCell}
                         register={register}
                         onDirty={onDirty}
-                      />
+                      /> : formatUAH(card.price == null ? null : Number(card.price))}
                       <span className="block text-right text-[10px] text-muted pr-2">
                         {card.currency}
                       </span>
                     </td>
+                    <td className="text-right tabular-nums">{formatUAH(card.cost_price == null ? null : Number(card.cost_price))}</td>
+                    <td className="text-right tabular-nums">{card.stock ?? "—"}</td>
+                    <td className="text-right tabular-nums">{formatPercent(calculateProductMetrics(Number(card.price), card.cost_price == null ? null : Number(card.cost_price)).marginPercent)}</td>
                     <td>
                       <Status value={card.status} />
                     </td>
@@ -853,11 +1040,11 @@ export function Products({
                         disabled={
                           dirtyCount > 0 ||
                           exporting ||
-                          !can(workspace, "products:write")
+                          (!permissions.canEditContent && !permissions.canEditStockOnly)
                         }
                         onClick={() => {
                           preview.hide();
-                          setEditCard(card);
+                          edit(card);
                         }}
                       >
                         <Pencil size={15} />
@@ -865,7 +1052,7 @@ export function Products({
                       <button
                         className="icon-btn text-muted"
                         aria-label={`Дублювати ${card.sku}`}
-                        disabled={dirtyCount > 0 || exporting || !can(workspace, "products:write")}
+                        disabled={dirtyCount > 0 || exporting || !permissions.canCreateProduct}
                         onClick={() => void duplicate(card)}
                       >
                         <Copy size={15} />
@@ -876,7 +1063,7 @@ export function Products({
                         disabled={
                           dirtyCount > 0 ||
                           exporting ||
-                          !can(workspace, "products:trash")
+                          !permissions.canDeleteProduct
                         }
                         onClick={() => remove(card)}
                       >
@@ -894,38 +1081,27 @@ export function Products({
             <Spinner /> Завантажуємо каталог…
           </div>
         )}
-        {!loading && !cards.length && !error && !demo && (
+        {!loading && !cards.length && !error && !demo && !search && !source && !category && !statusFilter && (
+          <CatalogQuickStart canCreate={permissions.canCreateProduct} busy={demoBusy}
+            onCreate={() => setCreate(true)} onDemo={() => void loadDemoProducts()} />
+        )}
+        {!loading && !cards.length && !error && !demo && (search || source || category || statusFilter) && (
           <div className="empty-state">
             <span className="empty-icon">
               <UploadCloud size={30} />
             </span>
             <h2 className="text-lg font-semibold mt-5">
-              {search || source || category
-                ? "За цими фільтрами товарів немає"
-                : "Тут починається ваш асортимент"}
+              За цими фільтрами товарів немає
             </h2>
             <p className="text-sm text-muted mt-2 max-w-sm mx-auto">
-              {search || source || category
-                ? "Змініть джерело, категорію або пошуковий запит."
-                : "Додайте перший товар вручну або завантажте фото. AI допоможе з назвою та описом."}
+              Змініть джерело, категорію, статус або пошуковий запит.
             </p>
             <button
-              className="btn-primary mt-5"
-              onClick={() => setCreate(true)}
+              className="btn-secondary mt-5"
+              onClick={() => { setQuery(""); setSearch(""); setSource(""); setCategory(""); setStatusFilter(""); setOffset(0); }}
             >
-              <Plus size={16} /> Створити перший товар
+              Скинути фільтри
             </button>
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button className="btn-secondary" onClick={() => setGenerate(true)}>
-                <Sparkles size={15} /> Генерувати з AI
-              </button>
-              <button className="btn-secondary" onClick={() => setCreate(true)}>
-                <UploadCloud size={15} /> Імпорт Excel
-              </button>
-              <button className="btn-secondary" onClick={() => { location.hash = "#settings"; }}>
-                <FileEdit size={15} /> Google Таблиці
-              </button>
-            </div>
           </div>
         )}
         {demo && !demoCards.length && (
@@ -933,7 +1109,7 @@ export function Products({
             У прикладі немає товарів із цими фільтрами.
           </p>
         )}
-        <footer className="table-footer">
+        {demo ? <footer className="table-footer">
           <span>
             {demo
               ? `${demoCards.length} прикладів · дані для демонстрації`
@@ -962,7 +1138,11 @@ export function Products({
               <ArrowRight size={15} />
             </button>
           </div>
-        </footer>
+        </footer> : <CatalogPagination offset={offset} total={total} pageSize={pageSize}
+          disabled={loading || dirtyCount > 0 || bulkBusy}
+          onPage={(page) => { setSelected(new Set()); setOffset((page - 1) * pageSize); }}
+          onPageSize={(size) => { setSelected(new Set()); setOffset(0); setPageSize(size); }}
+        />}
       </div>
       {preview.target && previewCard && (
         <ProductPreview
@@ -996,13 +1176,21 @@ export function Products({
         >
           <ProductEditor
             initialCard={editCard}
+            initialTab={editImages ? "images" : editIssue?.targetTab}
+            initialIssue={editIssue}
             user={user}
             workspace={workspace}
             onClose={() => {
               setCreate(false);
               setEditCard(undefined);
+              setEditIssue(undefined);
+              setEditImages(false);
             }}
-            onSaved={() => {
+            onSaved={(card) => {
+              const next = [card, ...cardsRef.current.filter((item) => item.id !== card.id)];
+              publish(next);
+              if (!pendingProducts(cacheScope).some((item) => item.id === card.id)) saveProducts(cacheScope, [card]);
+              setPendingCount(pendingProducts(cacheScope).length);
               setDemo(false);
               setEditCard(undefined);
               setCreate(false);
@@ -1012,10 +1200,28 @@ export function Products({
           />
         </Suspense>
       )}
+      {enrichIds && permissions.canEditContent && <BatchEnrichmentModal
+        count={enrichIds.length} scope={cacheScope} allowPricing={permissions.canEditPricingAndCost}
+        resolveProducts={(signal) => resolveEnrichment(enrichIds, signal)}
+        onSaved={(card) => {
+          publish(cardsRef.current.map((item) => item.id === card.id ? card : item));
+          setPendingCount(pendingProducts(cacheScope).length);
+          onVersionsChange({ [card.id]: card.version });
+        }}
+        onComplete={() => { setSelected(new Set()); void load(); }}
+        onClose={() => setEnrichIds(undefined)}
+      />}
       {generate && (
         <GenerationModal
           user={user}
           workspace={workspace}
+          onGenerated={(card) => {
+            saveProducts(cacheScope, [card]);
+            publish([card, ...cardsRef.current.filter((item) => item.id !== card.id)]);
+            setTotal((count) => count + 1);
+            setPendingCount(pendingProducts(cacheScope).length);
+            onUsage();
+          }}
           onClose={() => setGenerate(false)}
           onStarted={(id) => {
             localStorage.setItem("batch:" + workspace.id, id);
@@ -1024,8 +1230,30 @@ export function Products({
           }}
         />
       )}
+      {confirmDelete && (
+        <Modal title="Видалити вибрані товари?" busy={bulkBusy} onClose={() => setConfirmDelete(false)}>
+          <p className="mb-4 text-sm">Вибрано {selected.size} {pluralizeUk(selected.size, ["товар", "товари", "товарів"])}. Товари можна відновити з кошика протягом 30 днів.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className="btn-secondary" disabled={bulkBusy} onClick={() => setConfirmDelete(false)}>Скасувати</button>
+            <button className="btn-primary" disabled={bulkBusy} onClick={() => void bulkAction("delete")}>Видалити товари</button>
+          </div>
+        </Modal>
+      )}
     </>
   );
+
+  function renderSort(column: CatalogSort, label: string) {
+    const active = sort?.column === column;
+    const numeric = numericColumns.has(column);
+    return <th key={column} aria-sort={active ? sort.direction === "asc" ? "ascending" : "descending" : "none"}
+      className={(numeric ? "text-right " : "") + (active ? "!bg-slate-100 !font-bold !text-slate-900 dark:!bg-slate-700 dark:!text-white" : "")}>
+      <button type="button" className="whitespace-nowrap" disabled={dirtyCount > 0 || exporting}
+        onClick={() => {
+          setOffset(0); setSelected(new Set());
+          setSort({ column, direction: active && sort.direction === "asc" ? "desc" : "asc" });
+        }}>{label} <span aria-hidden="true" className={active ? "" : "opacity-40"}>{active ? sort.direction === "asc" ? "↑" : "↓" : "↕"}</span></button>
+    </th>;
+  }
 }
 
 function BatchProgress({

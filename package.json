@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173",
-    "build": "vite build && node scripts/build-single-file.mjs",
-    "test:e2e": "node scripts/test-current-ui.mjs",
-    "test": "vitest run"
+    "build": "npm run build --prefix frontend",
+    "test:e2e": "npm run test:e2e --prefix frontend",
+    "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "@tiptap/pm": "^3.32.0",

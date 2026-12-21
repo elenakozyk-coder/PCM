@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Check, CheckCircle2, Clock3, LoaderCircle, X } from "lucide-react";
 import { useDialog } from "./useDialog";
 import type { Severity } from "./errorLevels";
@@ -17,6 +18,11 @@ export function Status({ value, severity }: { value: string; severity?: Severity
   );
   const error = ["error", "missing", "unknown", "interrupted"].includes(value);
   const label: Record<string, string> = {
+    active: "Активний",
+    archived: "Архів",
+    approved: "Підтверджено",
+    published: "Опубліковано",
+    pending_review: "Очікує перевірки",
     security_locked: "Блокування безпеки",
     success: "Готово",
     confirmed: "Підтверджено",
@@ -51,6 +57,7 @@ export function Modal({
   wide = false,
   busy = false,
   extraWide = false,
+  fullScreenOnMobile = false,
 }: {
   title: string;
   children: ReactNode;
@@ -58,18 +65,19 @@ export function Modal({
   wide?: boolean;
   busy?: boolean;
   extraWide?: boolean;
+  fullScreenOnMobile?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useDialog(ref, onClose, busy);
-  return (
+  return createPortal(
     <div
-      className="overlay"
+      className={`overlay ${fullScreenOnMobile ? "editor-overlay" : ""}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) onClose();
       }}
     >
       <div
-        className={`modal ${extraWide ? "max-w-5xl" : wide ? "max-w-3xl" : "max-w-lg"}`}
+        className={`modal ${fullScreenOnMobile ? "w-full h-full sm:h-auto " : ""}${extraWide ? "sm:max-w-5xl" : wide ? "sm:max-w-3xl" : "max-w-lg"}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -79,6 +87,7 @@ export function Modal({
         <header className="flex items-center justify-between gap-4 mb-6">
           <h2 className="text-xl font-semibold">{title}</h2>
           <button
+            type="button"
             className="icon-btn"
             aria-label="Закрити"
             disabled={busy}
@@ -89,7 +98,8 @@ export function Modal({
         </header>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

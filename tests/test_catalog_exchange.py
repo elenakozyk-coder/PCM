@@ -216,17 +216,20 @@ def test_batch_uses_workspace_router_and_refunds_if_credential_changes(environme
     assert after == before - (0 if rotate else 1)
 
 
-def test_openrouter_key_check_does_not_generate_or_expose_account_data(environment, monkeypatch):
+def test_openrouter_check_probes_generation_without_exposing_account_data(environment, monkeypatch):
     client, _, base = setup_account(environment)
     assert client.put(base + "/integration-credentials", json={"platform": "api_router", "token": "router-test-key"}).status_code == 200
     calls = []
     def handler(request):
         calls.append(request)
-        assert request.method == "GET" and request.url.path == "/api/v1/key"
         assert request.headers["Authorization"] == "Bearer router-test-key"
-        return httpx.Response(200, json={"data": {"label": "private-account", "limit_remaining": 100}})
+        if request.method == "GET":
+            assert request.url.path == "/api/v1/key"
+            return httpx.Response(200, json={"data": {"label": "private-account", "limit_remaining": 100}})
+        assert request.method == "POST" and request.url.path == "/api/v1/chat/completions"
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Готово"}}]})
     original = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original(transport=httpx.MockTransport(handler)))
     result = client.post(base + "/integrations/openrouter/test")
-    assert result.status_code == 200 and result.json()["verified"] and not result.json()["inference_verified"]
-    assert "private-account" not in result.text and len(calls) == 1
+    assert result.status_code == 200 and result.json()["verified"] and result.json()["inference_verified"]
+    assert "private-account" not in result.text and len(calls) == 2

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.beta import BetaConfig, BetaInviteCode
-from app.models.saas import Membership, User
+from app.models.saas import Membership, User, Workspace
 
 
 FOUNDER_EMAIL = "illakozyk2014@gmail.com"
@@ -31,10 +31,12 @@ def seed_closed_beta(db: Session) -> None:
         config.release_name = "PCM Early Access"
 
     founder = db.scalar(select(User).where(User.email == FOUNDER_EMAIL))
-    if founder is not None:
+    if founder is not None and (founder.email_verified or founder.is_founder):
         founder.full_name = "Ілля Козук"
         founder.is_founder = True
-        for membership in db.scalars(select(Membership).where(Membership.user_id == founder.id)):
+        for membership in db.scalars(select(Membership).join(Workspace).where(
+            Membership.user_id == founder.id, Workspace.owner_id == founder.id,
+        )):
             membership.role = "owner"
 
     for code, note in STARTER_INVITES:

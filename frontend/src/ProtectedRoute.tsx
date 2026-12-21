@@ -14,7 +14,7 @@ export function ProtectedRoute({
       !loading &&
       !connectionError &&
       !session &&
-      !["/login", "/register"].includes(location.pathname)
+      !["/login", "/register", "/verify-email"].includes(location.pathname)
     ) {
       history.replaceState(null, "", "/login");
       window.dispatchEvent(new PopStateEvent("popstate"));

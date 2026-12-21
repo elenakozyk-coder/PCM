@@ -12,6 +12,8 @@ await build({
   build: {
     cssCodeSplit: false,
     modulePreload: false,
+    // This delivery format intentionally inlines the application into one file.
+    chunkSizeWarningLimit: 2500,
     rollupOptions: { output: { inlineDynamicImports: true } },
   },
 });

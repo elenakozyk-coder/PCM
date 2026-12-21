@@ -1,6 +1,7 @@
 """Dynamic JSON values with explicit resource bounds instead of fixed attributes."""
 import json
 import re
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictBool, field_validator
 
@@ -47,11 +48,34 @@ def bounded_document(value):
     return value
 
 
+SearchTag = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class ImageMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    altText: str = Field(default="", max_length=160)
+    tags: list[SearchTag] = Field(default_factory=list, max_length=15)
+
+
+class ListingOverride(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+    customTitle: str | None = Field(default=None, max_length=200)
+    customDescription: str | None = Field(default=None, max_length=10000)
+    searchKeywords: list[SearchTag] = Field(default_factory=list, max_length=30)
+    bulletHighlights: list[Annotated[str, Field(min_length=1, max_length=220)]] = Field(default_factory=list, max_length=8)
+    suggestedCategoryPath: str | None = Field(default=None, max_length=300)
+    customPrice: float | None = Field(default=None, ge=0, le=999999999999.99)
+    categoryCode: str | None = Field(default=None, max_length=100)
+
+
 class ProductDocuments(BaseModel):
     attributes: dict[str, JsonValue] = Field(default_factory=dict, max_length=5000)
     translations: dict[str, Translation] = Field(default_factory=dict, max_length=16)
     seo_tags: list[str] = Field(default_factory=list, max_length=100)
     marketplaces: dict[str, StrictBool] = Field(default_factory=dict, max_length=50)
+    marketplace_overrides: dict[Literal["rozetka", "prom", "monomarket"], ListingOverride] = Field(default_factory=dict)
+    short_summary: str = Field(default="", max_length=500)
+    image_metadata: dict[Annotated[str, Field(min_length=1, max_length=2048)], ImageMetadata] = Field(default_factory=dict, max_length=21)
 
     @field_validator("attributes")
     @classmethod

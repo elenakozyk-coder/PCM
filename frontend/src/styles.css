@@ -134,7 +134,7 @@
     @apply min-h-screen grid lg:grid-cols-2;
   }
   .auth-story {
-    @apply hidden lg:flex flex-col p-12 xl:p-16 text-white;
+    @apply flex flex-col px-4 py-4 sm:px-6 lg:p-12 xl:p-16 text-white;
     background:
       radial-gradient(ellipse at 0 100%, #125c4a80, transparent 65%), #122d27;
   }
@@ -160,7 +160,7 @@
     @apply min-h-screen;
   }
   .sidebar {
-    @apply fixed inset-y-0 left-0 w-[244px] flex flex-col overflow-y-auto p-5 z-40 -translate-x-full lg:translate-x-0 transition-transform duration-200;
+    @apply fixed inset-y-0 left-0 w-72 md:w-[252px] flex flex-col overflow-y-auto p-5 z-[45] -translate-x-full md:translate-x-0 transition-transform duration-200;
     background: var(--panel);
     border-right: 1px solid var(--line);
   }
@@ -202,7 +202,7 @@
     @apply grid place-items-center w-9 h-9 shrink-0 rounded-full bg-emerald-100 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 text-sm font-semibold;
   }
   .main-shell {
-    @apply lg:ml-[244px] min-h-screen flex flex-col;
+    @apply md:ml-[252px] min-h-screen min-w-0 flex flex-col;
   }
   .topbar {
     @apply px-5 lg:px-9 h-[72px] flex justify-between items-center sticky top-0 z-20;
@@ -423,7 +423,7 @@
     background: var(--page);
   }
   .editor-tabs {
-    @apply flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700;
+    @apply flex gap-1 overflow-x-auto whitespace-nowrap border-b border-slate-200 dark:border-slate-700;
   }
   .editor-tabs button {
     @apply shrink-0 flex gap-2 items-center px-4 py-3 text-xs font-medium border-b-2 border-transparent text-muted;
@@ -514,6 +514,23 @@ body {
 .icon-btn:hover:not(:disabled) {
   background: #20cbb510;
   border-color: #20cbb560;
+}
+.google-oauth-button {
+  background: #fff;
+  border-color: #747775;
+  color: #1f1f1f;
+}
+.google-oauth-button:hover:not(:disabled) {
+  background: #f2f2f2;
+  border-color: #747775;
+}
+.dark .google-oauth-button {
+  background: #131314;
+  border-color: #8e918f;
+  color: #e3e3e3;
+}
+.dark .google-oauth-button:hover:not(:disabled) {
+  background: #303134;
 }
 .input {
   background: var(--page);
@@ -1033,6 +1050,10 @@ input[type="checkbox"] {
   background: #040b17aa;
   backdrop-filter: blur(8px);
 }
+.field-highlight {
+  outline: 2px solid #f59e0b;
+  outline-offset: 3px;
+}
 .modal {
   background: var(--panel);
   border-color: var(--line);
@@ -1232,11 +1253,28 @@ input[type="checkbox"] {
     font-size: 16px;
   }
   .copilot-anchor {
+    left: 16px;
     bottom: 16px;
     right: 16px;
+    width: auto;
   }
   .copilot-panel {
+    box-sizing: border-box;
+    width: min(390px, calc(100vw - 32px)) !important;
+    max-width: calc(100vw - 32px) !important;
+    min-width: 0 !important;
     max-height: calc(100dvh - 100px);
+  }
+}
+@media (max-width: 639px) {
+  .editor-overlay {
+    padding: 0;
+  }
+  .editor-overlay .modal {
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding: 1rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

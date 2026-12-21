@@ -42,8 +42,9 @@ export function useDialog<T extends HTMLElement>(
     const previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panel.current?.focus();
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
     const keydown = (event: KeyboardEvent) => {
+      if (Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).at(-1) !== panel.current) return;
       if (event.key === "Escape") {
         event.preventDefault();
         if (!current.current.busy) current.current.onClose();

@@ -13,7 +13,7 @@ def install_error_handlers(app):
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc):
         message = exc.detail.get("message", "Помилка запиту") if isinstance(exc.detail, dict) else str(exc.detail)
-        metadata = {key: exc.detail[key] for key in ("severity", "error_id", "workspace_id", "incident_id", "renew_at") if isinstance(exc.detail, dict) and key in exc.detail}
+        metadata = {key: exc.detail[key] for key in ("severity", "error_id", "workspace_id", "incident_id", "renew_at", "locked_until") if isinstance(exc.detail, dict) and key in exc.detail}
         provider_error_code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
         if isinstance(provider_error_code, str) and len(provider_error_code) <= 64 and provider_error_code.replace("_", "").isalnum():
             metadata["error_code"] = provider_error_code

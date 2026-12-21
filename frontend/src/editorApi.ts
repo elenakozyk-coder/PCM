@@ -1,6 +1,6 @@
-import { json, request, workspacePath } from "./api";
-import { compressImage } from "./compression";
-import { validatePhotos } from "./generation";
+import { ApiError, json, request, workspacePath } from "./api";
+import { compressImageToDataUrl } from "./imageProcessor";
+import { imageKey, imageStorageService, uploadCachedPhoto } from "./imageStorageService";
 import type { CardInput } from "./types";
 
 export type Tickets = {
@@ -18,6 +18,7 @@ export type Tickets = {
   packs: number[];
   ready: boolean;
   configured: boolean;
+  provider?: string;
   message: string;
   orders: {
     id: string;
@@ -107,20 +108,19 @@ export async function cancelMagic(wid: string, id: string) {
     await request(workspacePath(wid, `/ai/actions/${id}/cancel`), json("POST")),
   );
 }
-export async function uploadPhoto(wid: string, file: File) {
-  validatePhotos([file]);
-  const body = new FormData();
-  body.append("file", await compressImage(file));
-  const result = await request<{ id: string; url: string; label: string }>(
-    workspacePath(wid, "/assets"),
-    { method: "POST", body },
-  );
-  if (
-    !result ||
-    typeof result.id !== "string" ||
-    typeof result.url !== "string" ||
-    !result.url.startsWith(`/api/v1/workspaces/${wid}/assets/`)
-  )
-    throw new Error("Сервер не підтвердив збереження фото");
-  return result;
+export async function uploadPhoto(wid: string, file: File, productId?: string) {
+  const compressed = await compressImageToDataUrl(file);
+  const staged = "pcm-media:" + imageKey(productId || wid, crypto.randomUUID());
+  const durable = await imageStorageService.save(staged, compressed).then(() => true).catch(() => false);
+  try {
+    const result = await uploadCachedPhoto(wid, compressed, productId);
+    if (durable) await imageStorageService.remove(staged).catch(() => {});
+    return { ...result, queued: false };
+  } catch (cause) {
+    if (durable && cause instanceof ApiError && (cause.status === 0 || cause.status >= 500)) {
+      return { url: staged, savedLocally: true, queued: true };
+    }
+    if (durable) await imageStorageService.remove(staged).catch(() => {});
+    throw cause;
+  }
 }

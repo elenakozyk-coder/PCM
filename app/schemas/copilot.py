@@ -5,12 +5,21 @@ from pydantic import Field, field_validator
 from app.schemas.generation import clean
 from app.schemas.saas import Input
 
-AppRoute = Literal["products", "billing", "library", "settings", "logs", "achievements"]
+AppRoute = Literal[
+    "products",
+    "inventory",
+    "billing",
+    "library",
+    "settings",
+    "logs",
+    "achievements",
+]
 
 
 class CopilotInput(Input):
     message: str = Field(min_length=1, max_length=2000)
     current_route: AppRoute = "products"
+    local_only: bool = False
 
     @field_validator("message", mode="before")
     @classmethod

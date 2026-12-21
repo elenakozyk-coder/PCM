@@ -173,6 +173,14 @@ export async function uploadSupplierFile(
     await request<unknown>(scope(id), { method: "POST", body }),
   );
 }
+export async function importGoogleSheets(id: string, headerRow: number) {
+  return parseImportJob(
+    await request<unknown>(
+      `${scope(id)}/google-sheets`,
+      json("POST", { header_row: headerRow }),
+    ),
+  );
+}
 export async function previewImport(
   id: string,
   jobId: string,

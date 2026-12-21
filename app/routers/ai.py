@@ -160,14 +160,16 @@ def copilot_capabilities(workspace: Workspace = Depends(ready_workspace), user: 
     return assistant.capabilities(is_guest=user.is_guest, mcp_enabled=workspace.mcp_enabled)
 
 
-@router.post("/copilot", response_model=CopilotResponse)
+@router.post("/copilot", response_model=CopilotResponse | None)
 async def chat(payload: CopilotInput, request: Request, workspace: Workspace = Depends(ready_workspace), user: User = Depends(current_user), db: Session = Depends(get_db)):
     status = assistant.capabilities(is_guest=user.is_guest, mcp_enabled=workspace.mcp_enabled)
     local = assistant.resolve_local_command(payload.message)
     identity = request.client.host if user.is_guest else user.id
     rate_limit(db, "copilot_commands:" + identity, 120 if user.is_guest else 600, 3600)
-    if local is None and status.mode == "claude":
+    if local is None and not payload.local_only and status.mode == "claude":
         rate_limit(db, "copilot:" + identity, 10 if user.is_guest else 60, 3600)
     is_guest = user.is_guest
     db.commit()  # No pooled SQL connection is held during an external AI call.
+    if payload.local_only and local is None:
+        return None
     return await assistant.respond(payload, local=local, mode=status.mode, is_guest=is_guest)

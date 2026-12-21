@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import toast from "react-hot-toast";
+import { useNavigate } from "react-router-dom";
 import { Modal, Spinner } from "./components";
 import {
   generationCapabilities,
@@ -24,8 +25,14 @@ import {
   type GenerationCapabilities,
   type GenerationField,
 } from "./generation";
-import type { User, Workspace } from "./types";
+import { emptyCard, type Card, type User, type Workspace } from "./types";
 import { useMobile } from "./useMobile";
+import { useOpenRouter } from "./OpenRouterContext";
+import { applyAutofillToDraft, makeAutofillOptions, mergeAutofill, productFromDraft, recognizeProductPhoto } from "./aiAutofillOrchestrator";
+import { compressImageToDataUrl } from "./imageProcessor";
+import { uploadCachedPhoto } from "./imageStorageService";
+import { persistProduct } from "./productStorageService";
+import { parseAttributes } from "./productEditorUtils";
 
 function Photo({ file }: { file: File }) {
   const [url, setUrl] = useState("");
@@ -58,12 +65,17 @@ export function GenerationModal({
   workspace,
   onClose,
   onStarted,
+  onGenerated,
 }: {
   user: User;
   workspace: Workspace;
   onClose: () => void;
   onStarted: (id: string) => void;
+  onGenerated: (card: Card) => void;
 }) {
+  const ai = useOpenRouter();
+  const navigate = useNavigate();
+  const photoAbort = useRef<AbortController | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const fileRef = useRef(files);
   const [mode, setMode] = useState<"simplified" | "manual">("simplified");
@@ -77,7 +89,7 @@ export function GenerationModal({
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
   const [drag, setDrag] = useState(false);
-  const [capabilities, setCapabilities] =
+  const [serverCapabilities, setCapabilities] =
     useState<GenerationCapabilities | null>(null);
   const [checking, setChecking] = useState(true);
   const [connectionError, setConnectionError] = useState("");
@@ -105,6 +117,19 @@ export function GenerationModal({
     void check(controller.signal);
     return () => controller.abort();
   }, [check]);
+  useEffect(() => () => photoAbort.current?.abort(), []);
+  const checkingAi = !ai.ready && (checking || ai.loading);
+  const capabilities: GenerationCapabilities = {
+    provider: "OpenRouter",
+    model: ai.connection.config.selectedModel,
+    configured: ai.ready,
+    ready: ai.ready,
+    reason: ai.ready ? null : "missing_key",
+    message: ai.ready ? "Генерує картки з фото через OpenRouter" : "Підключіть OpenRouter у налаштуваннях.",
+    max_images: serverCapabilities?.max_images ?? (user.is_guest ? 5 : 60),
+    price_currency: "UAH",
+    ...(!ai.ready && serverCapabilities?.provider === "OpenRouter" ? serverCapabilities : {}),
+  };
   const mobile = useMobile();
   const maximum = Math.min(
     capabilities?.max_images ?? (user.is_guest ? 5 : 60),
@@ -132,7 +157,7 @@ export function GenerationModal({
     if (
       lock.current ||
       !capabilities?.ready ||
-      checking ||
+      checkingAi ||
       !files.length ||
       !fields.length ||
       files.length > maximum
@@ -146,6 +171,10 @@ export function GenerationModal({
     setBusy(true);
     setError("");
     try {
+      if (ai.ready) {
+        await generateWithOpenRouter();
+        return;
+      }
       const result = await startGeneration(
         workspace.id,
         files,
@@ -159,6 +188,54 @@ export function GenerationModal({
     } finally {
       lock.current = false;
       setBusy(false);
+    }
+  }
+
+  async function generateWithOpenRouter() {
+    const controller = new AbortController();
+    photoAbort.current = controller;
+    const connection = ai.getConnection();
+    const options = makeAutofillOptions(connection, true, true);
+    const failures: Array<{ file: File; message: string }> = [];
+    let saved = 0;
+    try {
+      for (const [index, file] of files.entries()) {
+        if (controller.signal.aborted) break;
+        setStage("OpenRouter обробляє фото " + (index + 1) + " з " + files.length);
+        try {
+          const photo = await compressImageToDataUrl(file);
+          controller.signal.throwIfAborted();
+          const form = { ...emptyCard(), sku: "AI-" + crypto.randomUUID().slice(0, 12) };
+          const placeholder = "pcm-photo:0";
+          const product = productFromDraft({ ...form, image_urls: [placeholder] }, []);
+          const task = (mode === "manual" ? prompt : "") + (fields.includes("price") ? "\nОціни роздрібну ціну в гривнях." : "");
+          const { value } = await recognizeProductPhoto(product, photo.dataUrl, { connection, signal: controller.signal }, task);
+          controller.signal.throwIfAborted();
+          const updated = mergeAutofill(product, value, options);
+          if (!fields.includes("title")) updated.title = "Чернетка з фото";
+          if (!fields.includes("description")) updated.description = "";
+          if (fields.includes("price") && value.suggestedRetailPriceUAH) updated.price = value.suggestedRetailPriceUAH;
+          const draft = applyAutofillToDraft(form, [], product, updated, options);
+          const asset = await uploadCachedPhoto(workspace.id, photo);
+          const result = await persistProduct({ workspaceId: workspace.id, userId: user.id, role: workspace.role }, {
+            ...draft.form, attributes: parseAttributes(draft.rows), image_urls: [asset.url],
+            image_metadata: draft.form.image_metadata?.[placeholder] ? { [asset.url]: draft.form.image_metadata[placeholder] } : {},
+          });
+          saved++;
+          onGenerated(result.card);
+        } catch (cause) {
+          if (controller.signal.aborted) break;
+          failures.push({ file, message: cause instanceof Error ? cause.message : "Не вдалося розпізнати фото." });
+        }
+      }
+      if (saved) toast.success("Збережено карток з фото: " + saved);
+      if (controller.signal.aborted) return;
+      if (failures.length) {
+        updateFiles(failures.map(({ file }) => file));
+        setError(failures.map(({ file, message }) => file.name + " · " + message).join("\n"));
+      } else onClose();
+    } finally {
+      photoAbort.current = null;
     }
   }
   return (
@@ -202,7 +279,7 @@ export function GenerationModal({
             </button>
           ))}
         </div>
-        {checking ? (
+        {checkingAi ? (
           <p
             role="status"
             className="flex gap-2 items-center text-xs text-muted mb-4"
@@ -248,7 +325,7 @@ export function GenerationModal({
                       className="text-brand underline ml-3"
                       onClick={() => {
                         onClose();
-                        location.hash = "integrations";
+                        navigate("/settings?section=openrouter");
                       }}
                     >
                       Додати ключ OpenRouter
@@ -259,7 +336,7 @@ export function GenerationModal({
             </div>
           )
         )}
-        {connectionError && (
+        {connectionError && !ai.ready && (
           <p role="alert" className="error-banner mb-4">
             {connectionError}
             <button
@@ -422,7 +499,7 @@ export function GenerationModal({
             className="btn-primary"
             disabled={
               busy ||
-              checking ||
+              checkingAi ||
               !capabilities?.ready ||
               !files.length ||
               !fields.length ||

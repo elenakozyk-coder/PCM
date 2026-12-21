@@ -19,7 +19,7 @@ from app.services.security import fail
 
 TOOLS = [
     {"name": "reply", "description": "Відповідь або відмова щодо запиту", "input_schema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"], "additionalProperties": False}},
-    {"name": "navigate", "description": "Відкрити один розділ PIM лише за явним проханням користувача. products — каталог, billing — тарифи, library — бібліотека знань, settings — профіль та налаштування, logs — журнал. Не змінює дані та не відкриває зовнішні адреси. Для запитання про розділ або кількох дій використовуй reply.", "input_schema": {"type": "object", "properties": {"route": {"type": "string", "enum": ["products", "billing", "library", "settings", "logs", "achievements"]}}, "required": ["route"], "additionalProperties": False}},
+    {"name": "navigate", "description": "Відкрити один розділ PIM лише за явним проханням користувача. products — каталог, inventory — склади та залишки, billing — тарифи, library — бібліотека знань, settings — профіль та налаштування, logs — журнал. Не змінює дані та не відкриває зовнішні адреси. Для запитання про розділ або кількох дій використовуй reply.", "input_schema": {"type": "object", "properties": {"route": {"type": "string", "enum": ["products", "inventory", "billing", "library", "settings", "logs", "achievements"]}}, "required": ["route"], "additionalProperties": False}},
     {"name": "open_workspace", "description": "Відкрити форму нового робочого простору; сам простір не створювати", "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}},
 ]
 TOOLS = [{**tool, "strict": True, "input_schema": provider_schema(tool["input_schema"])} for tool in TOOLS]
@@ -156,7 +156,7 @@ async def copilot(message: str, *, current_route: str = "products") -> dict:
     if data.get("stop_reason") == "refusal":
         return {"action": "reply", "message": REFUSAL}
     name, values = _tool(data, {tool["name"] for tool in tools})
-    if name == "navigate" and set(values) == {"route"} and isinstance(values["route"], str) and values["route"] in {"products", "billing", "library", "settings", "logs", "achievements"}:
+    if name == "navigate" and set(values) == {"route"} and isinstance(values["route"], str) and values["route"] in {"products", "inventory", "billing", "library", "settings", "logs", "achievements"}:
         return {"action": "navigate", "route": values["route"]}
     if name == "open_workspace" and not values:
         return {"action": "open_workspace"}

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     allow_api_updates: bool = False
     google_application_credentials: str = ""
     openai_api_key: SecretStr = SecretStr("")
+    openai_content_model: str = "gpt-4o-mini"
     openai_vision_model: str = "gpt-4o"
     ai_product_generation_provider: Literal["auto", "openai", "openrouter"] = "auto"
     ai_generation_token: SecretStr = SecretStr("")
@@ -39,10 +40,10 @@ class Settings(BaseSettings):
     security_notifications_enabled: bool = True
     security_mutations_per_minute: int = Field(default=240, ge=1)
     security_denials_per_minute: int = Field(default=20, ge=1)
-    google_oauth_client_id: str = ""
+    google_oauth_client_id: str = Field(default="", validation_alias=AliasChoices("GOOGLE_OAUTH_CLIENT_ID", "VITE_GOOGLE_CLIENT_ID"))
     google_oauth_client_secret: SecretStr = SecretStr("")
     # Apple Sign In
-    apple_oauth_client_id: str = ""
+    apple_oauth_client_id: str = Field(default="", validation_alias=AliasChoices("APPLE_OAUTH_CLIENT_ID", "VITE_APPLE_CLIENT_ID"))
     apple_oauth_team_id: str = ""
     apple_oauth_key_id: str = ""
     apple_oauth_private_key: SecretStr = SecretStr("")
@@ -57,11 +58,15 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = Field(default="gemini-3.8-flash", pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$")
     openrouter_api_key: SecretStr = SecretStr("")
+    openrouter_proxy_enabled: bool = True
     openrouter_model: str = Field(default="openrouter/free", min_length=1, max_length=150, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$")
     ai_free_only: bool = True
     redis_url: SecretStr = SecretStr("")
     billing_enabled: bool = False
     demo_mode: bool = False
+    beta_sandbox_enabled: bool = True
+    rozetka_catalog_sync_url: str = ""
+    monomarket_catalog_sync_url: str = ""
     monobank_token: SecretStr = SecretStr("")
     monobank_test_mode: bool = True
     monobank_recurring_enabled: bool = False

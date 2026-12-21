@@ -35,7 +35,7 @@ def context(draft, instruction):
 
 def parse_result(text, draft, provider):
     try:
-        parsed = ExtractionResult.model_validate(parse_ai_json(text))
+        parsed = ExtractionResult.model_validate(parse_ai_json(text, repair=provider == "OpenRouter"))
         if parsed.outcome != "product":
             fail(422, REFUSAL if parsed.outcome == "out_of_domain" else "Не вдалося впевнено розпізнати товар. Завантажте чіткіше фото")
         data = parsed.product

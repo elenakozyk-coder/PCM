@@ -28,6 +28,16 @@ class LoginInput(BaseModel):
         return value
 
 
+class GoogleLinkInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: SecretStr | None = Field(default=None, min_length=8, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value):
+        return LoginInput.validate_password(value) if value is not None else None
+
+
 class RegisterInput(LoginInput):
     confirm_password: SecretStr | None = Field(default=None, min_length=8, max_length=72)
     full_name: str = Field(min_length=2, max_length=120)
@@ -64,6 +74,7 @@ class VerificationInput(BaseModel):
     token: str | None = Field(default=None, min_length=20, max_length=200)
     email: EmailStr | None = None
     code: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+    sign_in: bool = True
 
     @model_validator(mode="after")
     def valid_method(self):
@@ -75,3 +86,32 @@ class VerificationInput(BaseModel):
 class ResendVerificationInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: EmailStr
+
+
+class NewPasswordInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: SecretStr = Field(min_length=8, max_length=72)
+    confirmation: SecretStr = Field(min_length=8, max_length=72)
+
+    @field_validator("password", "confirmation")
+    @classmethod
+    def validate_password(cls, value):
+        return LoginInput.validate_password(value)
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if not secrets.compare_digest(self.password.get_secret_value().encode(), self.confirmation.get_secret_value().encode()):
+            raise ValueError("Паролі не збігаються")
+        return self
+
+
+class ResetPasswordInput(NewPasswordInput):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class SandboxIdentityInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    provider: Literal["google", "apple"]
+    email: EmailStr
+    name: str = Field(min_length=2, max_length=120)
+    invite_code: str = Field(min_length=4, max_length=32)

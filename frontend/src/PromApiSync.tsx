@@ -14,11 +14,14 @@ import {
   type PromResult,
 } from "./promApi";
 import type { User } from "./types";
+import { exportValidationErrors, validateExport } from "./exportValidation";
 
 export function PromApiSync({
   workspaceId,
   user,
   cardIds,
+  versions,
+  onVersionsReviewed,
   busy,
   sharedLock,
   onBusyChange,
@@ -27,6 +30,8 @@ export function PromApiSync({
   workspaceId: string;
   user: User;
   cardIds: string[];
+  versions: Record<string, number>;
+  onVersionsReviewed: (versions: Record<string, number>) => void;
   busy: boolean;
   sharedLock: { current: boolean };
   onBusyChange: (busy: boolean) => void;
@@ -61,6 +66,8 @@ export function PromApiSync({
             workspaceId={workspaceId}
             user={user}
             cardIds={cardIds}
+            versions={versions}
+            onVersionsReviewed={onVersionsReviewed}
             busy={busy}
             sharedLock={sharedLock}
             onBusyChange={onBusyChange}
@@ -76,6 +83,8 @@ function PromSyncContent({
   workspaceId,
   user,
   cardIds,
+  versions,
+  onVersionsReviewed,
   busy,
   sharedLock,
   onBusyChange,
@@ -88,8 +97,12 @@ function PromSyncContent({
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [result, setResult] = useState<PromResult | null>(null);
+  const [expectedVersions, setExpectedVersions] = useState({ ...versions });
   const recovery = useRef<{ key: string; ids: string[] } | null>(null);
   const [recoverable, setRecoverable] = useState(false);
+  useEffect(() => {
+    setExpectedVersions({ ...versions });
+  }, [versions]);
   useEffect(() => {
     if (user.is_guest) return;
     const controller = new AbortController();
@@ -162,6 +175,16 @@ function PromSyncContent({
           .map((item) => item.card_id)
       : cardIds;
     if (!targetIds.length) return;
+    if (
+      targetIds.some(
+        (id) =>
+          !Number.isSafeInteger(expectedVersions[id]) ||
+          expectedVersions[id] < 1,
+      )
+    ) {
+      setError("Оновіть каталог перед підтвердженням товарів");
+      return;
+    }
     const mappings = Object.fromEntries(
       targetIds
         .filter((id) => ids[id]?.trim())
@@ -181,10 +204,28 @@ function PromSyncContent({
     setError("");
     let sent = false;
     try {
-      await request(
-        workspacePath(workspaceId, "/products/confirm"),
-        json("POST", { card_ids: targetIds }),
+      const validation = await validateExport(
+        workspaceId,
+        targetIds,
+        ["prom"],
       );
+      const validationErrors = exportValidationErrors(validation);
+      if (!validation.valid) {
+        setError(validationErrors.join("\n"));
+        return;
+      }
+      const review = await request<{ versions: Record<string, number> }>(
+        workspacePath(workspaceId, "/products/review"),
+        json("POST", {
+          card_ids: targetIds,
+          versions: Object.fromEntries(
+            targetIds.map((id) => [id, expectedVersions[id]]),
+          ),
+        }),
+      );
+      setExpectedVersions(review.versions);
+      onVersionsReviewed(review.versions);
+      window.dispatchEvent(new Event("catalog-updated"));
       const key = crypto.randomUUID();
       recovery.current = { key, ids: targetIds };
       sent = true;
@@ -322,7 +363,10 @@ function PromSyncContent({
             </p>
           )}
           {error && (
-            <p className="error-banner mt-3 text-xs" role="alert">
+            <p
+              className="error-banner mt-3 text-xs whitespace-pre-line"
+              role="alert"
+            >
               {error}
             </p>
           )}

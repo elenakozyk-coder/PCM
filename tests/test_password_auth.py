@@ -158,10 +158,12 @@ def test_login_rate_limits_and_origin_protection_cover_new_routes(environment):
     client, _ = environment
     denied = client.post("/api/auth/register", json=registration(), headers={"Origin": "https://attacker.example"})
     assert denied.status_code == 403
-    for _ in range(10):
+    for _ in range(4):
         response = client.post("/api/auth/login", json={"email": "missing@example.com", "password": PASSWORD})
         assert response.status_code == 401
-    assert client.post("/api/auth/login", json={"email": "missing@example.com", "password": PASSWORD}).status_code == 429
+    lock = client.post("/api/auth/login", json={"email": "missing@example.com", "password": PASSWORD})
+    assert lock.status_code == 429 and lock.json()["locked_until"]
+    assert client.post("/api/auth/login", json={"email": "missing@example.com", "password": PASSWORD}).json()["locked_until"] == lock.json()["locked_until"]
 
 
 def test_migration_preserves_legacy_users_memberships_and_catalog(tmp_path, monkeypatch):

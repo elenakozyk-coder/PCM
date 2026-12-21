@@ -1,5 +1,6 @@
 import { showError } from "./notices";
 import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Link2, ShieldCheck } from "lucide-react";
 import toast from "react-hot-toast";
 import { json, request, workspacePath } from "./api";
@@ -11,7 +12,10 @@ import { SecuritySettings } from "./SecuritySettings";
 import { ExperienceSettings } from "./ExperienceSettings";
 import { TicketSettings } from "./TicketSettings";
 import { FeedsPanel } from "./FeedsPanel";
+import { IntegrationHub } from "./IntegrationHub";
+import { GoogleAccountSettings } from "./GoogleAccountSettings";
 import { can } from "./permissions";
+import { usePermissions } from "./usePermissions";
 import type { User, Workspace } from "./types";
 
 export function Settings({
@@ -27,6 +31,12 @@ export function Settings({
   dark: boolean;
   onTheme: (dark: boolean) => void;
 }) {
+  const permissions = usePermissions(workspace);
+  const [searchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("section") === "openrouter")
+      document.getElementById("openrouter-settings")?.scrollIntoView({ block: "start" });
+  }, [searchParams]);
   const [name, setName] = useState(user.name);
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
@@ -185,10 +195,14 @@ export function Settings({
         </label>
         <button className="btn-secondary">Зберегти профіль</button>
       </form>
+      <GoogleAccountSettings key={user.id} user={user} />
       <section className="panel p-5 mt-5">
         <h2 className="font-semibold">Статус системи</h2>
         {systemStatus ? (
-          <pre className="mt-3 max-h-40 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-emerald-200">{JSON.stringify(systemStatus, null, 2)}</pre>
+          <dl className="mt-3 space-y-1 text-sm">
+            <div className="flex flex-wrap gap-2"><dt className="font-medium">Доступність</dt><dd>{systemStatus.status === "operational" ? "Система працює" : "Стан уточнюється"}</dd></div>
+            <div className="flex flex-wrap gap-2"><dt className="font-medium">Середовище</dt><dd>{systemStatus.environment === "local" ? "Локальне" : "Серверне"}</dd></div>
+          </dl>
         ) : (
           <p className="mt-2 text-xs text-muted">Статус тимчасово недоступний.</p>
         )}
@@ -214,7 +228,7 @@ export function Settings({
         </label>
         <button type="submit" className="btn-secondary" disabled={busy === "feedback"}>{busy === "feedback" && <Spinner />} Надіслати відгук</button>
       </form>
-      {can(workspace, "settings:manage") && (
+      {permissions.canDeleteWorkspace && !user.is_guest && (
         <section className="panel mt-5 border border-red-300 p-5 dark:border-red-900">
           <h2 className="font-semibold text-red-600">Небезпечні дії</h2>
           <button type="button" className="btn-secondary mt-4" onClick={resetData} disabled={busy === "reset"}>
@@ -229,6 +243,7 @@ export function Settings({
           </button>
         </section>
       )}
+      <IntegrationHub key={workspace.id + ":hybrid"} workspace={workspace} user={user} settings />
       <TeamSettings
         key={workspace.id}
         workspace={workspace}

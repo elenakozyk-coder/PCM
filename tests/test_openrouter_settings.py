@@ -62,18 +62,22 @@ def test_openrouter_integration_crud_test_and_delete(environment, monkeypatch):
     assert caps.json()["model"] == "google/gemini-2.5-flash"
     assert caps.json()["configured"] is True
 
-    # Test valid key -> marks verified=True
+    # The key check alone cannot mark inference as verified.
     original_client = httpx.AsyncClient
 
     def ok_handler(request):
-        assert request.url.path == "/api/v1/key"
         assert request.headers["Authorization"] == f"Bearer {secret_token}"
-        return httpx.Response(200, json={"data": {"label": "ok-key"}})
+        if request.url.path == "/api/v1/key":
+            return httpx.Response(200, json={"data": {"label": "ok-key"}})
+        assert request.url.path == "/api/v1/chat/completions"
+        assert json.loads(request.content)["max_tokens"] == 20
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Готово"}}]})
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original_client(transport=httpx.MockTransport(ok_handler)))
     tested = client.post(base + "/integrations/openrouter/test")
     assert tested.status_code == 200, tested.text
     assert tested.json()["verified"] is True
+    assert tested.json()["inference_verified"] is True
 
     status_after_test = client.get(base + "/integrations/openrouter").json()
     assert status_after_test["verified"] is True
@@ -97,6 +101,47 @@ def test_openrouter_integration_crud_test_and_delete(environment, monkeypatch):
     assert deleted.json()["configured"] is False
     assert deleted.json()["verified"] is False
     assert deleted.json()["source"] == "none"
+
+
+def test_openrouter_proxy_uses_saved_key_or_browser_override(environment, monkeypatch):
+    client, factory = environment
+    identity = register_user(client, factory)
+    workspace_id = identity["workspaces"][0]["id"]
+    base = f"/api/v1/workspaces/{workspace_id}"
+    proxy = f"/api/ai/openrouter?workspace_id={workspace_id}"
+    workspace_key = "sk-or-v1-workspace-fixture"
+    browser_key = "sk-or-v1-browser-fixture"
+    assert client.put(base + "/integrations/openrouter", json={"token": workspace_key}).status_code == 200
+    assert client.get(proxy).json() == {"enabled": True}
+    original_client = httpx.AsyncClient
+    payload = {"operation": "completion", "completion": {
+        "model": "openai/gpt-4o-mini",
+        "messages": [{"role": "system", "content": "Пиши українською"}, {"role": "user", "content": "Поверни назву"}],
+        "max_tokens": 40,
+    }}
+
+    def provider(request):
+        assert request.url.host == "openrouter.ai"
+        assert request.headers["X-Title"] == "PCM - Product Content Manager"
+        if request.url.path.endswith("/key"):
+            assert request.headers["Authorization"] == "Bearer " + workspace_key
+            return httpx.Response(200, json={"data": {"usage": 1, "limit": 5, "unused": workspace_key}})
+        assert json.loads(request.content)["model"] == "openai/gpt-4o-mini"
+        assert request.headers["Authorization"] == "Bearer " + browser_key
+        return httpx.Response(429, json={"error": {"message": "Перевищено ліміт для " + browser_key}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: original_client(transport=httpx.MockTransport(provider)))
+    result = client.post(proxy, json={"operation": "key"})
+    assert result.json() == {"origin": "openrouter", "data": {"usage": 1, "limit": 5}}
+    error = client.post(proxy, json=payload, headers={"X-OpenRouter-Key": browser_key, "X-OpenRouter-Model": "openai/gpt-4o-mini"})
+    assert error.status_code == 429
+    assert error.json()["origin"] == "openrouter"
+    assert browser_key not in error.text and workspace_key not in result.text
+    assert client.post(proxy, json=payload, headers={"X-OpenRouter-Model": "openrouter/free"}).status_code == 422
+
+    monkeypatch.setattr(settings, "openrouter_proxy_enabled", False)
+    assert client.get(proxy).json() == {"enabled": False}
+    assert client.post(proxy, json=payload).status_code == 501
 
 
 def test_openrouter_workspace_key_powers_generate_from_image(environment, monkeypatch):

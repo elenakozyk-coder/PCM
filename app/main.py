@@ -30,6 +30,7 @@ from app.services import security_notifications
 from app.services import magic_queue
 from app.services import feed_worker, prom_import_queue, billing_worker
 from app.routers import auth, workspaces, exports, ai, subscriptions, prom, supplier_imports, team, product_history, engagement, workspace_security, product_editor, bulk_operations, omnichannel, billing, inventory, stock_sync, orders, webhooks, category_schema
+from app.routers import hybrid_integrations, openrouter
 from app.routers import worker_portal
 from app.routers import beta
 from app.routers import products
@@ -49,7 +50,10 @@ def ensure_local_columns(bind):
                        "last_password_change": "DATETIME", "failed_login_attempts": "INTEGER NOT NULL DEFAULT 0", "locked_until": "DATETIME",
                        "is_founder": "BOOLEAN NOT NULL DEFAULT 0", "is_beta_assistant": "BOOLEAN NOT NULL DEFAULT 0"},
         "saas_memberships": {"worker_config": "JSON NOT NULL DEFAULT '{}'", "worker_login": "VARCHAR(64)", "worker_password_hash": "VARCHAR(255)"},
-        "saas_cards": {"cost_price": "NUMERIC(14, 2)", "stock": "INTEGER NOT NULL DEFAULT 0"},
+        "saas_cards": {"cost_price": "NUMERIC(14, 2)", "stock": "INTEGER NOT NULL DEFAULT 0",
+                       "marketplace_overrides": "JSON NOT NULL DEFAULT '{}'", "last_catalog_mutation": "VARCHAR(32)",
+                       "short_summary": "VARCHAR(500) NOT NULL DEFAULT ''", "image_metadata": "JSON NOT NULL DEFAULT '{}'"},
+        "pcm_team_invitations": {"encrypted_token": "TEXT"},
         "pcm_billing_contracts": {"addons": "JSON NOT NULL DEFAULT '{}'"},
     }
     with bind.begin() as connection:
@@ -93,17 +97,6 @@ async def lifespan(application: FastAPI):
         seed_closed_beta(db)
 
     if settings.environment == "local":
-        with Session(engine) as db:
-            from app.models.saas import Membership, User
-            founder = db.scalar(select(User).where(User.email == "illakozyk2014@gmail.com"))
-            if founder:
-                founder.full_name = "Ілля Козук"
-                founder.is_founder = True
-                for membership in db.scalars(select(Membership).where(Membership.user_id == founder.id)):
-                    membership.role = "owner"
-                db.commit()
-            from app.services.beta_seed import seed_closed_beta
-            seed_closed_beta(db)
         backup_dir = PROJECT_ROOT / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
         database_file = PROJECT_ROOT / "ai_product_processor.db"
@@ -144,7 +137,7 @@ app.add_middleware(
     allow_origin_regex=r"^https://([a-zA-Z0-9-]+\.)?(trycloudflare\.com|ngrok-free\.app|ngrok\.io)$|^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-OpenRouter-Key", "X-OpenRouter-Model"],
     expose_headers=["Content-Disposition"],
 )
 install_error_handlers(app)
@@ -153,12 +146,13 @@ app.add_middleware(RequestSizeLimit)
 
 @app.middleware("http")
 async def protect_browser_mutations(request: Request, call_next):
-    protected = request.url.path.startswith(("/api/v1/", "/api/auth/"))
+    protected = request.url.path.startswith(("/api/v1/", "/api/auth/", "/api/ai/"))
     if protected and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
         allowed = {settings.public_url.rstrip("/"), *settings.cors_origins}
-        if origin is not None and origin not in allowed:
-            return JSONResponse({"status": "error", "code": 403, "message": "Р”Р¶РµСЂРµР»Рѕ Р·Р°РїРёС‚Сѓ РЅРµ РґРѕР·РІРѕР»РµРЅРѕ", "severity": "warning"}, status_code=403)
+        apple_callback = request.url.path == "/api/v1/auth/apple/callback" and origin == "https://appleid.apple.com"
+        if origin is not None and origin not in allowed and not apple_callback:
+            return JSONResponse({"status": "error", "code": 403, "message": "Джерело запиту не дозволено", "severity": "warning"}, status_code=403)
     response = await call_next(request)
     if getattr(request.state, "restrict_financial", False) and "application/json" in response.headers.get("content-type", ""):
         body = b"".join([chunk async for chunk in response.body_iterator])
@@ -190,8 +184,8 @@ api_v1_routers = [
     product_history.router, 
     engagement.router, 
     workspace_security.router, 
-    products.router,
     product_editor.router,
+    products.router,
     bulk_operations.router,
     omnichannel.router,
     billing.router,
@@ -200,6 +194,8 @@ api_v1_routers = [
     orders.router,
     webhooks.router,
     category_schema.router,
+    hybrid_integrations.router,
+    openrouter.router,
     worker_portal.router,
     beta.router,
 ]

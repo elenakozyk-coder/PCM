@@ -45,11 +45,12 @@ def reserve_cards(db: Session, workspace: Workspace, user: User, count: int = 1)
 
 
 def card_data(card: Card) -> dict:
-    fields = ("id", "workspace_id", "sku", "barcode", "title", "description", "category", "price", "cost_price", "stock", "currency", "attributes", "translations", "seo_tags", "marketplaces", "image_urls", "height_cm", "width_cm", "length_cm", "weight_kg", "status", "notes", "version")
+    fields = ("id", "workspace_id", "sku", "barcode", "title", "description", "short_summary", "category", "price", "cost_price", "stock", "currency", "attributes", "translations", "seo_tags", "marketplaces", "marketplace_overrides", "image_urls", "image_metadata", "height_cm", "width_cm", "length_cm", "weight_kg", "status", "notes", "version")
     data = {key: getattr(card, key) for key in fields}
     for key in ("price", "cost_price", "height_cm", "width_cm", "length_cm", "weight_kg"):
         data[key] = str(data[key]) if data[key] is not None else None
     data["image_url"] = f"/api/v1/workspaces/{card.workspace_id}/products/{card.id}/image" if card.image_path else (card.image_urls[0] if card.image_urls else None)
+    data.update(created_at=card.created_at.isoformat() + "Z", updated_at=card.updated_at.isoformat() + "Z")
     return data
 
 

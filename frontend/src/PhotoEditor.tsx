@@ -1,12 +1,40 @@
 import { useState, useRef } from "react";
-import { ArrowUp, ImagePlus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, ImagePlus, Trash2 } from "lucide-react";
 import { uploadPhoto } from "./editorApi";
-import { validatePhotos } from "./generation";
 import { Spinner } from "./components";
 import { assetId } from "./productEditorUtils";
+import { validateImageFile } from "./imageProcessor";
+import { useProductImage } from "./useProductImage";
+import type { ImageMetadata } from "./types";
+
+function GalleryImage({ url, label, productId }: { url: string; label: string; productId?: string }) {
+  const src = useProductImage(url, productId);
+  return <img className="w-full h-28 object-contain rounded-lg bg-white" src={src || undefined} alt={label} />;
+}
+
+function PhotoMetadataFields({ value, disabled, onChange }: {
+  value?: ImageMetadata; disabled: boolean; onChange: (metadata: ImageMetadata) => void;
+}) {
+  const tags = value?.tags?.join(", ") || "";
+  return <div className="mt-3 space-y-2">
+    <label className="field-label text-xs">Альтернативний текст
+      <input className="input min-w-0 text-xs" maxLength={160} disabled={disabled} value={value?.altText || ""}
+        onChange={(event) => onChange({ ...value, altText: event.target.value })} />
+    </label>
+    <label className="field-label text-xs">Теги фото
+      <input className="input min-w-0 text-xs" key={tags} defaultValue={tags} disabled={disabled} maxLength={600}
+        placeholder="Теги через кому" onBlur={(event) => {
+          if (event.target.value === tags) return;
+          const next = [...new Set(event.target.value.split(",").map((tag) => tag.trim().slice(0, 100)).filter(Boolean))].slice(0, 15);
+          onChange({ ...value, tags: next });
+        }} />
+    </label>
+  </div>;
+}
 
 export function PhotoEditor({
   workspaceId,
+  productId,
   urls,
   original,
   selectedAsset,
@@ -15,8 +43,11 @@ export function PhotoEditor({
   onRemoveOriginal,
   disabled,
   onBusy,
+  metadata,
+  onMetadata,
 }: {
   workspaceId: string;
+  productId?: string;
   urls: string[];
   original?: string | null;
   selectedAsset: string | null;
@@ -25,16 +56,24 @@ export function PhotoEditor({
   onRemoveOriginal: () => void;
   disabled: boolean;
   onBusy: (busy: boolean) => void;
+  metadata?: Record<string, ImageMetadata>;
+  onMetadata?: (url: string, metadata: ImageMetadata) => void;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [url, setUrl] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const dragged = useRef<number | null>(null);
+  function move(from: number, to: number) {
+    if (from === to || to < 0 || to >= urls.length) return;
+    const next = [...urls];
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    onChange(next);
+  }
   async function upload(files: File[]) {
     if (disabled || lock.current || !files.length) return;
     try {
-      validatePhotos(files);
       if (urls.length + files.length > 20)
         throw new Error("Доступно до 20 фото товару");
     } catch (cause) {
@@ -46,15 +85,22 @@ export function PhotoEditor({
     onBusy(true);
     setError("");
     const next = [...urls];
+    const failures: string[] = [];
     try {
       for (const file of files) {
-        const result = await uploadPhoto(workspaceId, file);
-        next.push(result.url);
-        onChange([...next]);
+        try {
+          validateImageFile(file);
+          const result = await uploadPhoto(workspaceId, file, productId);
+          next.push(result.url);
+          if (!result.savedLocally) failures.push("Браузер не зберіг резервну копію фото.");
+          if (result.queued) failures.push("Фото збережено на пристрої. Воно синхронізується після збереження товару й відновлення зв’язку.");
+          onChange([...next]);
+        } catch (cause) {
+          failures.push((cause as Error).message);
+        }
       }
-    } catch (cause) {
-      setError((cause as Error).message);
     } finally {
+      setError(failures.join(" "));
       lock.current = false;
       setBusy(false);
       onBusy(false);
@@ -104,6 +150,7 @@ export function PhotoEditor({
       />
       <button
         type="button"
+        data-field="images-upload"
         className="w-full rounded-2xl border-2 border-dashed border-emerald-200 dark:border-emerald-900 p-6 flex flex-col gap-2 items-center text-brand hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
         disabled={disabled || busy}
         onClick={() => input.current?.click()}
@@ -120,17 +167,19 @@ export function PhotoEditor({
             : "Завантажте або перетягніть фото"}
         </span>
         <span className="text-xs text-muted">
-          JPG, PNG, WEBP · фото зберігається приватно
+          JPG, PNG, WEBP · до 15 МБ на фото
         </span>
       </button>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4">
         {original && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-2">
-            <img
-              className="w-full h-28 object-contain rounded-lg bg-white"
-              src={original}
-              alt="Оригінальне фото товару"
+            <GalleryImage
+              url={original}
+              productId={productId}
+              label={metadata?.[original]?.altText || "Оригінальне фото товару"}
             />
+            {onMetadata && <PhotoMetadataFields value={metadata?.[original]} disabled={disabled || busy}
+              onChange={(value) => onMetadata(original, value)} />}
             <div className="flex items-center justify-between mt-2">
               <button
                 className="text-[10px] text-brand"
@@ -159,13 +208,22 @@ export function PhotoEditor({
           return (
             <div
               key={image}
+              draggable={!disabled && !busy}
+              onDragStart={(event) => { dragged.current = index; event.dataTransfer.setData("text/plain", String(index)); }}
+              onDragEnd={() => { dragged.current = null; }}
+              onDragOver={(event) => { if (dragged.current !== null) event.preventDefault(); }}
+              onDrop={(event) => {
+                if (disabled || busy || dragged.current === null) return;
+                event.preventDefault();
+                move(dragged.current, index);
+                dragged.current = null;
+              }}
               className={`rounded-xl border p-2 ${id && id === selectedAsset ? "border-emerald-500" : "border-slate-200 dark:border-slate-700"}`}
             >
-              <img
-                className="w-full h-28 object-contain rounded-lg bg-white"
-                src={image}
-                alt={`Фото товару ${index + 1}`}
-              />
+              <GalleryImage url={image} productId={productId} label={metadata?.[image]?.altText || `Фото товару ${index + 1}`} />
+              {onMetadata && <PhotoMetadataFields value={metadata?.[image]} disabled={disabled || busy}
+                onChange={(value) => onMetadata(image, value)} />}
+              {index === 0 && <span className="mt-2 block text-xs font-semibold text-brand">Головне фото</span>}
               <div className="flex flex-wrap items-center justify-between gap-1 mt-2">
                 <button
                   type="button"
@@ -180,23 +238,24 @@ export function PhotoEditor({
                       : "Зовнішній URL"}
                 </button>
                 <span className="flex">
+                  <button type="button" className="icon-btn text-muted" title="Вліво" aria-label={`Перемістити фото ${index + 1} вліво`}
+                    disabled={disabled || busy || index === 0} onClick={() => move(index, index - 1)}><ArrowLeft size={13} /></button>
+                  <button type="button" className="icon-btn text-muted" title="Вправо" aria-label={`Перемістити фото ${index + 1} вправо`}
+                    disabled={disabled || busy || index === urls.length - 1} onClick={() => move(index, index + 1)}><ArrowRight size={13} /></button>
                   <button
                     type="button"
                     aria-label={`Зробити фото ${index + 1} основним`}
                     className="icon-btn text-muted"
                     disabled={disabled || busy || index === 0}
-                    onClick={() =>
-                      onChange([
-                        image,
-                        ...urls.filter((item) => item !== image),
-                      ])
-                    }
+                    title="Зробити головним"
+                    onClick={() => move(index, 0)}
                   >
                     <ArrowUp size={13} />
                   </button>
                   <button
                     type="button"
                     aria-label={`Видалити фото ${index + 1}`}
+                    title="Видалити"
                     className="icon-btn text-muted"
                     disabled={disabled || busy}
                     onClick={() =>

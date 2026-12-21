@@ -20,7 +20,10 @@ PERMISSIONS = {
         "worker_portal:manage", "inventory:*"
     },
     "manager": {
-        "products:*", "orders:read", "orders:write", "suppliers:*",
+        "products:read", "products:write", "products:create", "products:images",
+        "products:review", "products:export", "products:import", "products:seo",
+        "products:translations", "products:pricing", "products:stock", "integrations:sync",
+        "orders:read", "orders:write", "suppliers:*",
         "ai:*", "reports:read", "audit:read", "import:*", "export:*", "inventory:read", "inventory:write"
     },
     "content_editor": {
@@ -29,7 +32,7 @@ PERMISSIONS = {
     },
     "packer": {
         "orders:read", "orders:pack", "ttn:print", "labels:print",
-        "products:read_basic", "inventory:read"
+        "products:read_basic", "products:stock", "inventory:read"
     },
     "worker": {
         "inventory:read", "products:write"
@@ -76,6 +79,10 @@ def permitted_workspace(permission):
 
 
 write_workspace = permitted_workspace("products:write")
+def create_workspace_product(workspace: Workspace = Depends(ready_workspace), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if role_for(db, workspace, user) != "worker":
+        require_permission(db, workspace, user, "products:create")
+    return workspace
 review_workspace = permitted_workspace("products:review")
 trash_workspace = permitted_workspace("products:trash")
 export_workspace = permitted_workspace("products:export")

@@ -11,7 +11,7 @@ const runtime = path.resolve(frontend, "../.runtime");
 const cli = path.join(frontend, "node_modules/@playwright/test/cli.js");
 mkdirSync(runtime, { recursive: true });
 let failed = false;
-for (const suite of ["enterprise-ui", "inventory-ui", "exchange-ui"]) {
+for (const suite of ["enterprise-ui", "inventory-ui", "exchange-ui", "openrouter-ai"]) {
   const database = path.join(runtime, `browser-${suite}-${randomUUID()}.db`);
   const result = spawnSync(
     process.execPath,

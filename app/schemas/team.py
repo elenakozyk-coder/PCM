@@ -1,8 +1,9 @@
 from typing import Literal
 
-from pydantic import EmailStr, Field, field_validator
+from pydantic import EmailStr, Field, SecretStr, field_validator
 
 from app.schemas.saas import Input
+from app.schemas.auth import LoginInput
 
 TeamRole = Literal["owner", "admin", "manager", "content_editor", "packer", "worker", "viewer"]
 
@@ -19,6 +20,16 @@ class InviteInput(Input):
 
 class AcceptInvitation(Input):
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class JoinInvitation(AcceptInvitation):
+    name: str = Field(min_length=2, max_length=120)
+    password: SecretStr = Field(min_length=8, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def valid_password(cls, value):
+        return LoginInput.validate_password(value)
 
 
 class RoleChange(Input):

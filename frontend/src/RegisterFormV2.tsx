@@ -1,20 +1,26 @@
 import { useState, type FormEvent } from "react";
-import { UserPlus, Mail, Apple } from "lucide-react";
+import { UserPlus } from "lucide-react";
+import { PCM_STORAGE_KEYS } from "./storageKeys";
 import { Spinner } from "./components";
 import { PasswordField, passwordError } from "./PasswordField";
 import { PasswordStrength } from "./PasswordStrength";
 import type { Registration } from "./AuthContext";
-import { request, json } from "./api";
+import { OAuthButtons } from "./OAuthButtons";
+import type { OAuthProvider } from "./oauthService";
 
 export function RegisterForm({
   busy,
+  oauthBusy = false,
   onSubmit,
   onError,
+  onOAuth,
   emailVerificationRequired,
 }: {
   busy: boolean;
+  oauthBusy?: boolean;
   onSubmit: (input: Registration) => Promise<void>;
   onError: (error: string) => void;
+  onOAuth: (provider: OAuthProvider) => void;
   emailVerificationRequired?: boolean;
 }) {
   const [input, setInput] = useState<Registration>({
@@ -26,11 +32,10 @@ export function RegisterForm({
     account_type: "FOP",
     workspace_name: "Мій робочий простір",
     invite_code:
-      sessionStorage.getItem("pcm_active_invite_code") ||
+      sessionStorage.getItem(PCM_STORAGE_KEYS.BETA_INVITE_CODE) ||
       sessionStorage.getItem("pcm_beta_invite_code") ||
       undefined,
   });
-  const [oauthBusy, setOAuthBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [generatedHint, setGeneratedHint] = useState("");
   const passwordChecks = [
@@ -68,35 +73,15 @@ export function RegisterForm({
       workspace_name: input.workspace_name.trim(),
     });
   }
-  async function startGoogle() {
-    setOAuthBusy(true);
-    try {
-      const data = await request<{ url: string }>(
-        "/auth/google/start",
-        json("POST", { workspace_name: "Мій робочий простір", account_type: "FOP" }),
-      );
-      location.assign(data.url);
-    } catch (e) {
-      setOAuthBusy(false);
-      onError((e as Error).message || "Не вдалося відкрити Google");
-    }
-  }
-  async function startApple() {
-    setOAuthBusy(true);
-    try {
-      const data = await request<{ url: string }>(
-        "/auth/apple/start",
-        json("POST", { workspace_name: "Мій робочий простір", account_type: "FOP" }),
-      );
-      location.assign(data.url);
-    } catch (e) {
-      setOAuthBusy(false);
-      onError((e as Error).message || "Не вдалося відкрити Apple");
-    }
-  }
   return (
     <form onSubmit={submit} aria-label="Реєстрація акаунту">
       <fieldset disabled={busy} className="space-y-4">
+        <OAuthButtons busy={busy || oauthBusy} onOAuth={onOAuth} />
+        <div className="flex items-center gap-3">
+          <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
+          <span className="text-xs text-muted">або зареєструватися за email</span>
+          <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
+        </div>
         <label className="field-label">
           Повне ім’я
           <input
@@ -124,7 +109,7 @@ export function RegisterForm({
           />
         </label>
         <label className="field-label">
-          Email
+          Електронна пошта
           <input
             className="input w-full"
             type="email"
@@ -197,31 +182,18 @@ export function RegisterForm({
         </div>
         {emailVerificationRequired && (
           <p className="text-xs text-muted leading-5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 p-3">
-            Після реєстрації вам надішлемо лист з посиланням для підтвердження email.
+            Після реєстрації підтвердьте електронну пошту за посиланням або кодом.
           </p>
         )}
         {!emailVerificationRequired && (
           <p className="text-xs text-muted leading-5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 p-3">
-            У бета-версії акаунт активується одразу. Код із пошти не потрібен.
+            Реєстрація дає доступ до окремого робочого простору.
           </p>
         )}
         <label className="flex items-start gap-3 text-xs text-muted">
           <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-0.5" />
           Я погоджуюся з правилами використання та обробкою даних
         </label>
-        <div className="flex items-center gap-3 mt-2">
-          <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
-          <span className="text-xs text-muted">або увійти через</span>
-          <div className="flex-1 border-t border-slate-200 dark:border-slate-700" />
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <button type="button" disabled={busy || oauthBusy} onClick={startGoogle} className="btn-secondary w-full justify-center py-3">
-            {oauthBusy ? <Spinner size={16} /> : <Mail size={17} className="mr-2" />}Продовжити з Google
-          </button>
-          <button type="button" disabled={busy || oauthBusy} onClick={startApple} className="btn-secondary w-full justify-center py-3">
-            {oauthBusy ? <Spinner size={16} /> : <Apple size={17} className="mr-2" />}Продовжити з Apple
-          </button>
-        </div>
         <button type="submit" className="btn-primary w-full justify-center">
           {busy ? <Spinner /> : <UserPlus size={17} />} Створити акаунт
         </button>

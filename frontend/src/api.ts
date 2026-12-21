@@ -11,6 +11,7 @@ export class ApiError extends Error {
       workspace_id?: string;
       incident_id?: string;
       renew_at?: string;
+      locked_until?: string;
     } = {},
   ) {
     super(message);
@@ -34,7 +35,7 @@ function problem(
     {
       severity,
       ...Object.fromEntries(
-        ["error_id", "workspace_id", "incident_id", "renew_at"]
+        ["error_id", "workspace_id", "incident_id", "renew_at", "locked_until"]
           .filter((key) => typeof data[key] === "string")
           .map((key) => [key, data[key]]),
       ),

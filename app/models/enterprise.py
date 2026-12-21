@@ -27,12 +27,13 @@ class AuditLog(Base):
 
 class TeamInvitation(Base):
     __tablename__ = "pcm_team_invitations"
-    __table_args__ = (CheckConstraint("role IN ('admin', 'manager', 'content_editor', 'packer', 'worker', 'viewer')", name="ck_invitation_role"),)
+    __table_args__ = (CheckConstraint("role IN ('owner', 'admin', 'manager', 'content_editor', 'packer', 'worker', 'viewer')", name="ck_invitation_role"),)
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=uid)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("saas_workspaces.id", ondelete="CASCADE"), index=True)
     email: Mapped[str] = mapped_column(String(320))
     role: Mapped[str] = mapped_column(String(16))
     token_digest: Mapped[str] = mapped_column(String(128), unique=True)
+    encrypted_token: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str] = mapped_column(String(32))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime)

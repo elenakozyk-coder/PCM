@@ -1,6 +1,20 @@
 import { Check, ChevronDown, ChevronUp, Search, Sparkles, Truck } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ProductCard } from "./types";
+import { useProductImage } from "./useProductImage";
+
+function ProductThumb({ product }: { product: ProductCard }) {
+  const src = useProductImage(product.image_url, product.id);
+  return (
+    <div className="w-10 h-10 flex-shrink-0 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
+      {src ? (
+        <img src={src} alt="" className="w-full h-full object-cover" loading="lazy" />
+      ) : (
+        <Truck size={20} className="text-muted" />
+      )}
+    </div>
+  );
+}
 
 interface ProductTableV2Props {
   products: ProductCard[];
@@ -18,6 +32,15 @@ interface ProductTableV2Props {
 }
 
 const statusOrder = { published: 0, approved: 1, pending_review: 2, draft: 3, archived: 4 };
+
+const NUMERIC_COLUMNS = new Set(["price", "stock_quantity", "cost_price"]);
+
+function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 
 export function ProductTableV2({
   products,
@@ -49,11 +72,31 @@ export function ProductTableV2({
     result = [...result].sort((a, b) => {
       const aVal = (a as Record<string, unknown>)[sortKey];
       const bVal = (b as Record<string, unknown>)[sortKey];
-      if (aVal === bVal) return 0;
       const dir = sortDir === "asc" ? 1 : -1;
-      if (typeof aVal === "number" && typeof bVal === "number") return (aVal - bVal) * dir;
-      if (aVal instanceof Date && bVal instanceof Date) return (aVal.getTime() - bVal.getTime()) * dir;
-      return String(aVal).localeCompare(String(bVal)) * dir;
+
+      if (NUMERIC_COLUMNS.has(sortKey)) {
+        const aNum = toNumber(aVal);
+        const bNum = toNumber(bVal);
+        // Nulls always sort last regardless of direction
+        if (aNum === null && bNum === null) return 0;
+        if (aNum === null) return 1;
+        if (bNum === null) return -1;
+        return (aNum - bNum) * dir;
+      }
+
+      if (sortKey === "status") {
+        const aRank = statusOrder[aVal as keyof typeof statusOrder] ?? 99;
+        const bRank = statusOrder[bVal as keyof typeof statusOrder] ?? 99;
+        if (aRank !== bRank) return (aRank - bRank) * dir;
+      }
+
+      const aStr = String(aVal ?? "");
+      const bStr = String(bVal ?? "");
+      const cmp = aStr.localeCompare(bStr, "uk", { sensitivity: "base" });
+      if (cmp !== 0) return cmp * dir;
+
+      // Deterministic tie-breaker so row order never jitters
+      return String(a.id).localeCompare(String(b.id), "uk");
     });
     return result;
   }, [products, filter, sortKey, sortDir]);
@@ -77,8 +120,8 @@ export function ProductTableV2({
           </label>
         </div>
       </div>
-      <div className="overflow-x-auto">
-        <table className="data-table w-full" role="grid">
+      <div className="w-full overflow-x-auto">
+        <table className="data-table w-full min-w-[760px]" role="grid">
           <thead>
             <tr>
               <th className="w-10">
@@ -92,34 +135,94 @@ export function ProductTableV2({
                   aria-label="Обрати всі товари"
                 />
               </th>
-              <th onClick={() => onSort("name")} className="cursor-pointer select-none">
+              <th
+                onClick={() => onSort("name")}
+                className={`cursor-pointer select-none ${sortKey === "name" ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold" : "text-muted"}`}
+              >
                 <div className="flex items-center gap-1">
                   Товар
-                  {sortKey === "name" && (sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
+                  {sortKey === "name"
+                    ? sortDir === "asc"
+                      ? <ChevronUp size={14} className="text-slate-900" />
+                      : <ChevronDown size={14} className="text-slate-900" />
+                    : (
+                      <>
+                        <ChevronUp size={14} className="text-slate-400/40" />
+                        <ChevronDown size={14} className="text-slate-400/40" />
+                      </>
+                    )}
                 </div>
               </th>
-              <th onClick={() => onSort("sku")} className="cursor-pointer select-none w-32">
+              <th
+                onClick={() => onSort("sku")}
+                className={`cursor-pointer select-none w-32 ${sortKey === "sku" ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold" : "text-muted"}`}
+              >
                 <div className="flex items-center gap-1">
                   SKU
-                  {sortKey === "sku" && (sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
+                  {sortKey === "sku"
+                    ? sortDir === "asc"
+                      ? <ChevronUp size={14} className="text-slate-900" />
+                      : <ChevronDown size={14} className="text-slate-900" />
+                    : (
+                      <>
+                        <ChevronUp size={14} className="text-slate-400/40" />
+                        <ChevronDown size={14} className="text-slate-400/40" />
+                      </>
+                    )}
                 </div>
               </th>
-              <th onClick={() => onSort("status")} className="cursor-pointer select-none w-32">
+              <th
+                onClick={() => onSort("status")}
+                className={`cursor-pointer select-none w-32 ${sortKey === "status" ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold" : "text-muted"}`}
+              >
                 <div className="flex items-center gap-1">
                   Статус
-                  {sortKey === "status" && (sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
+                  {sortKey === "status"
+                    ? sortDir === "asc"
+                      ? <ChevronUp size={14} className="text-slate-900" />
+                      : <ChevronDown size={14} className="text-slate-900" />
+                    : (
+                      <>
+                        <ChevronUp size={14} className="text-slate-400/40" />
+                        <ChevronDown size={14} className="text-slate-400/40" />
+                      </>
+                    )}
                 </div>
               </th>
-              <th onClick={() => onSort("price")} className="cursor-pointer select-none w-28 text-right">
+              <th
+                onClick={() => onSort("price")}
+                className={`cursor-pointer select-none w-28 text-right ${sortKey === "price" ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold" : "text-muted"}`}
+              >
                 <div className="flex items-center gap-1 justify-end">
                   Ціна
-                  {sortKey === "price" && (sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
+                  {sortKey === "price"
+                    ? sortDir === "asc"
+                      ? <ChevronUp size={14} className="text-slate-900" />
+                      : <ChevronDown size={14} className="text-slate-900" />
+                    : (
+                      <>
+                        <ChevronUp size={14} className="text-slate-400/40" />
+                        <ChevronDown size={14} className="text-slate-400/40" />
+                      </>
+                    )}
                 </div>
               </th>
-              <th onClick={() => onSort("stock_quantity")} className="cursor-pointer select-none w-28 text-right">
+              <th
+                onClick={() => onSort("stock_quantity")}
+                className={`cursor-pointer select-none w-28 text-right ${sortKey === "stock_quantity" ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-bold" : "text-muted"}`}
+              >
                 <div className="flex items-center gap-1 justify-end">
                   Склад
-                  {sortKey === "stock_quantity" && (sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
+                  {sortKey === "stock_quantity"
+                    ? sortDir === "asc"
+                      ? <ChevronUp size={14} className="text-slate-900" />
+                      : <ChevronDown size={14} className="text-slate-900" />
+                    : (
+                      <>
+                        <ChevronUp size={14} className="text-slate-400/40" />
+                        <ChevronDown size={14} className="text-slate-400/40" />
+                      </>
+                    )}
                 </div>
               </th>
               <th className="w-36">Маркетплейси</th>
@@ -139,13 +242,7 @@ export function ProductTableV2({
                 </td>
                 <td>
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 flex-shrink-0 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
-                      {product.image_url ? (
-                        <img src={product.image_url} alt="" className="w-full h-full object-cover" loading="lazy" />
-                      ) : (
-                        <Truck size={20} className="text-muted" />
-                      )}
-                    </div>
+                    <ProductThumb product={product} />
                     <div>
                       <div className="font-medium text-sm">{product.name}</div>
                       <div className="text-xs text-muted">{product.description || "Опис відсутній"}</div>
@@ -217,11 +314,9 @@ export function ProductTableV2({
         </table>
       </div>
       {expandedId && (
-        <tr className="bg-slate-50 dark:bg-slate-900">
-          <td colSpan={8} className="p-4 border-t border-slate-100 dark:border-slate-800">
-            <div className="text-sm text-muted">Детальна інформація для {expandedId}</div>
-          </td>
-        </tr>
+        <div className="bg-slate-50 dark:bg-slate-900 p-4 border-t border-slate-100 dark:border-slate-800">
+          <div className="text-sm text-muted">Детальна інформація для {expandedId}</div>
+        </div>
       )}
     </div>
   );

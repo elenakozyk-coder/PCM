@@ -10,9 +10,11 @@ import {
   type SetStateAction,
 } from "react";
 import toast from "react-hot-toast";
+import { useNavigate } from "react-router-dom";
 import { ApiError, authRequest, json, request, setAccessToken } from "./api";
 import type { Session } from "./types";
 import { parseAuthSession } from "./authSession";
+import { PCM_STORAGE_KEYS } from "./storageKeys";
 
 export type Registration = {
   email: string;
@@ -35,11 +37,13 @@ type AuthState = {
   login: (email: string, password: string) => Promise<void>;
   register: (input: Registration) => Promise<void>;
   guest: () => Promise<void>;
+  acceptSession: (value: unknown) => void;
   logout: () => Promise<void>;
 };
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState("");
@@ -49,14 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccessToken(next.access_token || null);
     setSession(next);
     setConnectionError("");
-    if (
-      ["/login", "/register", "/dashboard", "/products"].includes(
-        location.pathname,
-      )
-    ) {
-      history.replaceState(null, "", "/" + (location.hash || "#products"));
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }
+    setLoading(false);
   }, []);
   const refresh = useCallback(async () => {
     const started = epoch.current;
@@ -85,17 +82,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
   useEffect(connect, [connect]);
   useEffect(() => {
-    if (
-      session &&
-      ["/login", "/register", "/dashboard", "/products"].includes(
-        location.pathname,
-      )
-    ) {
-      history.replaceState(null, "", "/" + (location.hash || "#products"));
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }
-  }, [session]);
-  useEffect(() => {
     const expired = () => {
       epoch.current += 1;
       setAccessToken(null);
@@ -115,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         connectionError,
         connect,
         refresh,
+        acceptSession: (value) => establish(parseAuthSession(value, true)),
         login: async (email, password) =>
           establish(
             parseAuthSession(
@@ -134,10 +121,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const email = result.email || input.email;
             if (typeof sessionStorage !== "undefined") {
               if ((result as { dev_verification_code?: string }).dev_verification_code) {
-                sessionStorage.setItem("pcm_dev_verification_code", String((result as { dev_verification_code?: string }).dev_verification_code));
+                sessionStorage.setItem(PCM_STORAGE_KEYS.DEV_VERIFICATION_CODE, String((result as { dev_verification_code?: string }).dev_verification_code));
               }
             }
-            location.hash = `#/verify-email?email=${encodeURIComponent(email)}`;
+            navigate(`/verify-email?email=${encodeURIComponent(email)}`);
           },
         guest: async () =>
           establish(
@@ -150,7 +137,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           epoch.current += 1;
           setAccessToken(null);
           setSession(null);
-          localStorage.removeItem("active-workspace");
+          localStorage.removeItem(PCM_STORAGE_KEYS.ACTIVE_WORKSPACE);
+          navigate("/login");
         },
       }}
     >

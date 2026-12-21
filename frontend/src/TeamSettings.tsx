@@ -10,6 +10,8 @@ import toast from "react-hot-toast";
 import { json, request, workspacePath } from "./api";
 import { Spinner } from "./components";
 import { roleLabel } from "./permissions";
+import { ROLE_ORDER, usePermissions } from "./usePermissions";
+import { AccountMailPreview } from "./AccountMailPreview";
 import type { User, Workspace } from "./types";
 
 type Role = "owner" | "admin" | "manager" | "content_editor" | "packer" | "viewer" | "boss" | "worker";
@@ -21,16 +23,19 @@ type Member = {
   role: Role;
   is_active: boolean;
 };
+type PendingInvite = { id: string; email: string; role: Role; expires_at: string; link?: string };
 type Team = {
   role: Member["role"];
   limits: Partial<Record<Member["role"], number>>;
   used: Partial<Record<Member["role"], number>>;
   pending: Record<Role, number>;
+  role_used?: Partial<Record<Role, number>>;
+  role_pending?: Partial<Record<Role, number>>;
   ai_tickets_monthly: number | null;
   billing_enabled?: boolean;
   extra_seats: Record<Role, number>;
   members: Member[];
-  invitations: { id: string; email: string; role: Role; expires_at: string }[];
+  invitations: PendingInvite[];
   seat_requests: { id: string; role: Role; quantity: number; status: string }[];
 };
 
@@ -51,10 +56,13 @@ export function TeamSettings({
   const [role, setRole] = useState<Role>("viewer");
   const [token, setToken] = useState("");
   const [invitation, setInvitation] = useState("");
+  const [emailPreview, setEmailPreview] = useState<PendingInvite>();
   const [seatRole, setSeatRole] = useState<Role>("manager");
   const [quantity, setQuantity] = useState(1);
   const orderKey = useRef(crypto.randomUUID());
   const scope = workspacePath(workspace.id, "/team");
+  const permissions = usePermissions(workspace);
+  const canManageTeam = permissions.canManageTeam && !user.is_guest;
   const load = useCallback(
     async (signal?: AbortSignal) => {
       const next = await request<Team>(scope, { signal });
@@ -103,16 +111,15 @@ export function TeamSettings({
   }
   function invite(event: FormEvent) {
     event.preventDefault();
+    if (role === "owner" && !window.confirm("Після прийняття запрошення право власності перейде новому учаснику. Ваша роль зміниться на адміністратора.")) return;
     void act(async () => {
-      const result = await request<{ token: string }>(
+      const result = await request<{ token?: string; delivery: "email" | "manual" }>(
         scope + "/invitations",
         json("POST", { email, role }),
       );
-      setInvitation(result.token);
+      setInvitation(result.token || "");
       setEmail("");
-      toast.success(
-        "Запрошення створено. Передайте код потрібному користувачу",
-      );
+      toast.success(result.delivery === "email" ? "Запрошення передано поштовому шлюзу" : "Запрошення створено");
     });
   }
   return (
@@ -147,18 +154,18 @@ export function TeamSettings({
             Ваша роль: <strong>{roleLabel[data.role]}</strong>
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
-            {(["owner", "manager", "viewer"] as const).map((key) => (
+            {ROLE_ORDER.map((key) => (
               <div
                 className="rounded-xl bg-slate-50 dark:bg-slate-900 p-3"
                 key={key}
               >
                 <div className="text-xs text-muted">{roleLabel[key]}</div>
                 <strong>
-                  {data.used[key]} / {data.limits[key]}
+                  {data.role_used?.[key] ?? data.used[key] ?? (key === "owner" ? data.used.boss : 0)} / {data.limits[key] ?? "—"}
                 </strong>
-                {key !== "owner" && Number((data.pending as Partial<Record<Role, number>>)[key] || 0) > 0 && (
+                {Number(data.role_pending?.[key] ?? data.pending[key] ?? 0) > 0 && (
                   <span className="block text-xs text-muted mt-1">
-                    Зарезервовано запрошеннями: {data.pending[key]}
+                    Зарезервовано запрошеннями: {data.role_pending?.[key] ?? data.pending[key]}
                   </span>
                 )}
               </div>
@@ -190,12 +197,12 @@ export function TeamSettings({
                       <strong>{member.name}</strong>
                       <span className="block text-muted break-all">
                         {member.email || "Гість"}
-                        {!member.is_active && " · неактивний"}
+                        {member.is_active ? " · Активний" : " · Неактивний"}
                       </span>
                     </td>
                     <td>
-                      {data.role === "owner" &&
-                      !user.is_guest &&
+                      {canManageTeam &&
+                      member.user_id !== user.id &&
                       member.role !== "owner" ? (
                         <select
                           className="input min-w-40"
@@ -216,7 +223,6 @@ export function TeamSettings({
                             });
                           }}
                         >
-                          <option value="owner">Власник</option>
                           <option value="admin">Адміністратор</option>
                           <option value="manager">Менеджер</option>
                           <option value="content_editor">Редактор контенту</option>
@@ -228,8 +234,8 @@ export function TeamSettings({
                       )}
                     </td>
                     <td>
-                      {data.role === "owner" &&
-                        !user.is_guest &&
+                      {canManageTeam &&
+                        member.user_id !== user.id &&
                         member.role !== "owner" && (
                           <button
                             className="text-red-600 underline"
@@ -258,14 +264,14 @@ export function TeamSettings({
               </tbody>
             </table>
           </div>
-          {data.role === "owner" && !user.is_guest && (
+          {canManageTeam && (
             <>
               <form
                 className="flex flex-wrap gap-3 items-end mt-5"
                 onSubmit={invite}
               >
                 <label className="field-label flex-1 min-w-44">
-                  Email запрошеного
+                  Електронна пошта запрошеного
                   <input
                     className="input"
                     type="email"
@@ -284,8 +290,9 @@ export function TeamSettings({
                     value={role}
                     onChange={(event) => setRole(event.target.value as Role)}
                   >
-                    <option value="viewer">Спостерігач</option>
-                    <option value="manager">Менеджер</option>
+                    {ROLE_ORDER.filter((value) => value !== "owner" || data.role === "owner").map((value) =>
+                      <option key={value} value={value}>{roleLabel[value]}</option>,
+                    )}
                   </select>
                 </label>
                 <button className="btn-primary" disabled={busy}>
@@ -293,9 +300,7 @@ export function TeamSettings({
                 </button>
               </form>
               <p className="text-xs text-muted mt-2">
-                Код діє 7 днів лише для вказаного email та резервує місце.
-                Користувач реєструється, завершує онбординг і вводить код у
-                своїх налаштуваннях. Автоматичної доставки листа зараз немає.
+                Запрошення резервує місце для цієї адреси на сім днів.
               </p>
               {invitation && (
                 <div className="rounded-xl border border-emerald-300 p-3 mt-3">
@@ -329,10 +334,19 @@ export function TeamSettings({
                   key={entry.id}
                 >
                   <span className="break-all">
-                    {entry.email} · {entry.role} · до{" "}
+                    {entry.email} · {roleLabel[entry.role]} · Очікує підтвердження · до{" "}
                     {new Date(entry.expires_at).toLocaleDateString("uk-UA")}
                   </span>
-                  <button
+                  <div className="flex flex-wrap gap-2">
+                    {entry.link && <>
+                      <button type="button" className="btn-secondary text-xs" onClick={() => {
+                        void navigator.clipboard.writeText(new URL(entry.link!, location.origin).href)
+                          .then(() => toast.success("Посилання скопійовано"))
+                          .catch(() => toast.error("Не вдалося скопіювати посилання"));
+                      }}>Копіювати посилання</button>
+                      <button type="button" className="btn-secondary text-xs" onClick={() => setEmailPreview(entry)}>Відкрити тестовий лист</button>
+                    </>}
+                  {(entry.role !== "owner" || data.role === "owner") && <button
                     className="underline text-muted"
                     disabled={busy}
                     onClick={() =>
@@ -345,10 +359,11 @@ export function TeamSettings({
                     }
                   >
                     Скасувати запрошення
-                  </button>
+                  </button>}
+                  </div>
                 </div>
               ))}
-              <div className="border-t border-slate-200 dark:border-slate-800 mt-6 pt-5">
+              {data.role === "owner" && <div className="border-t border-slate-200 dark:border-slate-800 mt-6 pt-5">
                 <h3 className="text-sm font-semibold">Додаткові місця</h3>
                 {data.billing_enabled ? (
                   <a href="#billing" className="btn-primary mt-3">
@@ -433,7 +448,7 @@ export function TeamSettings({
                     ))}
                   </>
                 )}
-              </div>
+              </div>}
             </>
           )}
         </>
@@ -471,6 +486,14 @@ export function TeamSettings({
           </button>
         </form>
       )}
+      {emailPreview?.link && <AccountMailPreview
+        title="Запрошення до команди"
+        recipient={emailPreview.email}
+        message={`${user.name} запрошує вас до простору «${workspace.name}». Ваша роль: ${roleLabel[emailPreview.role]}.`}
+        href={emailPreview.link.split("#")[1]}
+        action="Прийняти запрошення"
+        onClose={() => setEmailPreview(undefined)}
+      />}
     </section>
   );
 }

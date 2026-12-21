@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 import { randomUUID } from "node:crypto";
 import { artifact } from "./artifacts";
 import { account } from "./helpers";
@@ -394,6 +394,9 @@ test("a real Worker sees inventory read-only on mobile despite the role simulato
   const context = await browser.newContext({
     baseURL: new URL("/", page.url()).href,
     viewport: { width: 390, height: 844 },
+  });
+  await context.addInitScript(() => {
+    sessionStorage.setItem("pcm_beta_unlocked", "true");
   });
   try {
     const registration = await context.request.post("/api/auth/register", {

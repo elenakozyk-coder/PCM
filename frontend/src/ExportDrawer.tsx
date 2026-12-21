@@ -15,6 +15,11 @@ import { PromApiSync } from "./PromApiSync";
 import { FeedsPanel } from "./FeedsPanel";
 import type { User, Workspace } from "./types";
 import { eventSeverity, type Severity } from "./errorLevels";
+import {
+  exportValidationErrors,
+  validateExport,
+  type ExportValidationDestination,
+} from "./exportValidation";
 
 const channels = [
   {
@@ -54,15 +59,20 @@ export function ExportDrawer({
   workspace,
   user,
   selected,
+  versions,
   onClose,
 }: {
   workspace: Workspace;
   user: User;
   selected: Set<string>;
+  versions: Record<string, number>;
   onClose: () => void;
 }) {
   // Freeze the reviewed selection for this drawer's entire lifetime.
   const [cardIds] = useState(() => [...selected]);
+  const [expectedVersions, setExpectedVersions] = useState(() => ({
+    ...versions,
+  }));
   const [destinations, setDestinations] = useState<Destination[]>(["excel"]);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -111,10 +121,40 @@ export function ExportDrawer({
     running.current = true;
     setBusy(true);
     setError("");
-    const body = { card_ids: cardIds };
+    const destinationsToValidate: ExportValidationDestination[] = runnable.map(
+      (id) => (id === "excel" ? "xlsx" : id),
+    );
     let failed = false;
     try {
-      await request(scope + "/products/confirm", json("POST", body));
+      const validation = await validateExport(
+        workspace.id,
+        cardIds,
+        destinationsToValidate,
+      );
+      const validationErrors = exportValidationErrors(validation);
+      if (!validation.valid) {
+        setError(validationErrors.join("\n"));
+        return;
+      }
+      if (
+        cardIds.some(
+          (id) =>
+            !Number.isSafeInteger(expectedVersions[id]) ||
+            expectedVersions[id] < 1,
+        )
+      )
+        throw new Error("Оновіть каталог перед підтвердженням товарів");
+      const review = await request<{ versions: Record<string, number> }>(
+        scope + "/products/review",
+        json("POST", {
+          card_ids: cardIds,
+          versions: Object.fromEntries(
+            cardIds.map((id) => [id, expectedVersions[id]]),
+          ),
+        }),
+      );
+      setExpectedVersions(review.versions);
+      const body = { card_ids: cardIds };
       for (const destination of runnable) {
         setResult(destination, {
           status: "processing",
@@ -250,6 +290,8 @@ export function ExportDrawer({
             workspaceId={workspace.id}
             user={user}
             cardIds={cardIds}
+            versions={expectedVersions}
+            onVersionsReviewed={setExpectedVersions}
             busy={busy}
             sharedLock={running}
             onBusyChange={setBusy}
@@ -339,7 +381,7 @@ export function ExportDrawer({
             </span>
           </div>
           {error && (
-            <p role="alert" className="error-banner mt-4">
+            <p role="alert" className="error-banner mt-4 whitespace-pre-line">
               {error}
             </p>
           )}

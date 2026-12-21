@@ -7,7 +7,6 @@ from fastapi import HTTPException
 import httpx
 from pydantic import SecretStr
 import pytest
-from tenacity import wait_none
 
 from app.config import settings
 from app.schemas.magic import EditorDraft
@@ -46,13 +45,14 @@ def test_openrouter_structured_vision_contract(monkeypatch):
     result = asyncio.run(openrouter.extract(b"jpeg", EditorDraft(**product())))
     assert result["product"]["title"] == VISION["product"]["title"]
     payload = provider.call_args.args[0]
-    assert payload["model"] == "openrouter/free" and payload["provider"]["require_parameters"] is True
-    assert payload["response_format"]["json_schema"]["strict"] is True
+    assert payload["model"] == "openrouter/free"
+    assert "response_format" not in payload
+    assert "Схема JSON:" in payload["messages"][0]["content"]
     assert payload["messages"][1]["content"][1]["image_url"]["url"] == "data:image/jpeg;base64,anBlZw=="
     assert "models" not in payload
 
 
-@pytest.mark.parametrize("status,public_status,attempts", [(429, 503, 3), (402, 503, 1), (401, 503, 1)])
+@pytest.mark.parametrize("status,public_status,attempts", [(429, 503, 1), (402, 503, 1), (401, 503, 1)])
 def test_openrouter_retries_and_redacts_errors(monkeypatch, status, public_status, attempts):
     monkeypatch.setattr(settings, "openrouter_api_key", SecretStr("test-secret"))
     monkeypatch.setattr(settings, "openrouter_model", "openrouter/free")
@@ -62,8 +62,7 @@ def test_openrouter_retries_and_redacts_errors(monkeypatch, status, public_statu
         assert request.url.host == "openrouter.ai" and request.headers["Authorization"] == "Bearer test-secret"
         return httpx.Response(status, json={"error": {"message": "private-provider-secret"}})
     original = httpx.AsyncClient
-    monkeypatch.setattr(openrouter.httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(handler)))
-    monkeypatch.setattr(openrouter, "request_openrouter", openrouter.request_openrouter.retry_with(wait=wait_none()))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(handler)))
     with pytest.raises(HTTPException) as error: asyncio.run(openrouter.extract(b"jpeg", EditorDraft()))
     assert error.value.status_code == public_status and len(calls) == attempts
     assert "private-provider-secret" not in str(error.value.detail)

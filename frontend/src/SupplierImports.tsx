@@ -25,6 +25,7 @@ import {
   downloadSupplierTemplate,
   getImport,
   importHistory,
+  importGoogleSheets,
   importLabels,
   importRows,
   isImportActive,
@@ -60,6 +61,7 @@ export function SupplierImports({
       <button
         type="button"
         className="btn-secondary"
+        data-action="imports"
         disabled={disabled || user.is_guest}
         title={
           user.is_guest
@@ -295,6 +297,13 @@ function ImportController({
       await loadHistory();
     });
   }
+  async function importSheets() {
+    await act(async () => {
+      const next = await importGoogleSheets(workspace.id, headerRow);
+      accept(next, true);
+      await loadHistory();
+    });
+  }
   async function begin() {
     if (!job) return;
     await act(async () => {
@@ -474,6 +483,14 @@ function ImportController({
             onClick={() => act(() => downloadSupplierTemplate(workspace.id))}
           >
             Завантажити шаблон CSV
+          </button>
+          <button
+            type="button"
+            className="btn-secondary w-full justify-center mt-4"
+            disabled={busy}
+            onClick={() => void importSheets()}
+          >
+            <FileSpreadsheet size={16} /> Google Таблиці → PCM
           </button>
         </>
       ) : (

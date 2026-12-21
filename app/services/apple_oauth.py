@@ -49,7 +49,7 @@ async def verify_apple_identity_token(identity_token: str) -> dict:
         options={"require": ["exp", "iat", "auth_time", "sub", "aud", "iss"]}
     )
     
-    if not claims.get("email_verified"):
+    if claims.get("email_verified") not in (True, "true"):
         raise ValueError("Email not verified by Apple")
     
     return {
@@ -95,6 +95,7 @@ async def verify_apple_authorization_code(code: str) -> dict:
                 "client_secret": client_secret,
                 "code": code,
                 "grant_type": "authorization_code",
+                "redirect_uri": settings.public_url.rstrip("/") + "/api/v1/auth/apple/callback",
             },
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )

@@ -50,7 +50,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps
 
 Для повторного входу використовуйте [сторінку входу](http://127.0.0.1:8000/login). Приватні API перевіряють сесію, членство й права в робочому просторі. [Докладніше про авторизацію](docs/password-auth.md).
 
-Вхід через Google заплановано окремо як [AUTH-G01](docs/roadmap/google-registration.md). Наявність серверних OAuth-маршрутів ще не означає завершеного входу через Google в поточному інтерфейсі.
+Реєстрація, вхід і прив’язування наявного акаунту через Google реалізовані в React та FastAPI. Для активації потрібні OAuth Client ID і Client Secret, налаштовані в Google Auth Platform. [Налаштування та перевірка AUTH-G01](docs/roadmap/google-registration.md).
 
 ## Можливості застосунку
 

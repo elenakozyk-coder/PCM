@@ -9,6 +9,8 @@ export type User = {
   is_guest: boolean;
   is_founder?: boolean;
   is_beta_assistant?: boolean;
+  provider?: "google" | "apple" | null;
+  has_local_credentials?: boolean;
   onboarded: boolean;
   email_verified: boolean;
   expires_at: string | null;
@@ -34,7 +36,9 @@ export type Session = {
   token_type?: "bearer";
 };
 export type Route =
+  | "dashboard"
   | "products"
+  | "inventory"
   | "library"
   | "billing"
   | "logs"
@@ -43,7 +47,7 @@ export type Route =
   | "admin"
   | "integrations"
   | "worker"
-  | "verify-email";
+  | "not-found";
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type Card = {
@@ -53,6 +57,7 @@ export type Card = {
   barcode: string;
   title: string;
   description: string;
+  short_summary?: string;
   category: string;
   price: string | null;
   cost_price?: string | null;
@@ -62,7 +67,9 @@ export type Card = {
   translations?: Record<string, { title: string; description: string }>;
   seo_tags?: string[];
   marketplaces?: Record<string, boolean>;
+  marketplace_overrides?: Partial<Record<MarketplaceId, ListingOverride>>;
   image_urls: string[];
+  image_metadata?: Record<string, ImageMetadata>;
   image_url?: string | null;
   height_cm: string | null;
   width_cm: string | null;
@@ -75,10 +82,12 @@ export type Card = {
   marketplace_readiness?: Record<string, MarketplaceReadiness>;
   images_count?: number;
   last_synced_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
 };
 export type CardInput = Omit<
   Card,
-  "id" | "workspace_id" | "status" | "version" | "image_url" | "origin" | "marketplace_readiness" | "images_count" | "last_synced_at"
+  "id" | "workspace_id" | "status" | "version" | "image_url" | "origin" | "marketplace_readiness" | "images_count" | "last_synced_at" | "created_at" | "updated_at"
 >;
 export type ProductCard = Pick<Card, "id" | "sku" | "description" | "status" | "image_url" | "marketplace_readiness"> & {
   name: string;
@@ -225,12 +234,17 @@ export const emptyCard = (): CardInput => ({
   description: "",
   category: "",
   price: null,
+  cost_price: null,
+  stock: 0,
   currency: "UAH",
   attributes: {},
   translations: {},
   seo_tags: [],
+  short_summary: "",
   marketplaces: {},
+  marketplace_overrides: {},
   image_urls: [],
+  image_metadata: {},
   height_cm: null,
   width_cm: null,
   length_cm: null,
@@ -238,7 +252,84 @@ export const emptyCard = (): CardInput => ({
   notes: "",
 });
 export function cardInput(card: Card): CardInput {
-  const { id, workspace_id, status, version, image_url, origin, marketplace_readiness, images_count, last_synced_at, ...input } =
+  const { id, workspace_id, status, version, image_url, origin, marketplace_readiness, images_count, last_synced_at, created_at, updated_at, ...input } =
     card;
   return input;
+}
+
+export type ProductStatus = "active" | "draft" | "archived";
+export type MarketplaceId = "rozetka" | "prom" | "monomarket";
+export const MARKETPLACE_IDS = ["rozetka", "prom", "monomarket"] as const satisfies readonly MarketplaceId[];
+
+export interface ProductAttribute {
+  id: string;
+  name: string;
+  value: string;
+  unit?: string;
+  required?: boolean;
+}
+
+export interface ImageMetadata {
+  altText?: string;
+  tags?: string[];
+}
+
+export interface ProductImageItem extends ImageMetadata {
+  id: string;
+  url: string;
+  indexedDbKey?: string;
+  fileName: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  isMain: boolean;
+  order: number;
+}
+
+export interface ListingOverride {
+  customTitle?: string | null;
+  customDescription?: string | null;
+  searchKeywords?: string[];
+  bulletHighlights?: string[];
+  suggestedCategoryPath?: string | null;
+  customPrice?: number | null;
+  categoryCode?: string | null;
+}
+
+export type MarketplaceSyncStatus = "synced" | "ready" | "validation_error" | "not_configured";
+
+export interface MarketplaceOverride extends ListingOverride {
+  enabled: boolean;
+  syncStatus: MarketplaceSyncStatus;
+  lastSyncedAt?: string;
+  validationErrors?: string[];
+}
+
+export interface Product {
+  id: string;
+  sku: string;
+  title: string;
+  description: string;
+  shortSummary?: string;
+  seoKeywords?: string[];
+  category: string;
+  brand?: string;
+  price: number;
+  currency?: string;
+  costPrice: number | null;
+  stock: number;
+  status: ProductStatus;
+  images: ProductImageItem[];
+  attributes: ProductAttribute[];
+  marketplaces: Record<MarketplaceId, MarketplaceOverride>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ValidationIssue {
+  code: string;
+  marketplace: MarketplaceId | "general";
+  message: string;
+  targetTab: "basic" | "attributes" | "marketplaces" | "images";
+  fieldSelector: string;
 }

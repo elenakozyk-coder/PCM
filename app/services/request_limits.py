@@ -14,6 +14,8 @@ class RequestSizeLimit:
         limit = 12 * 1024 * 1024 if scope.get("method") == "POST" and scope.get("path", "").startswith("/api/v1/workspaces/") and scope.get("path", "").endswith("/supplier-imports") else self.max_bytes
         if scope.get("path", "").startswith("/api/v1/billing/monobank/"):
             limit = 1024 * 1024
+        if scope.get("path") == "/api/ai/openrouter":
+            limit = 5 * 1024 * 1024
         length = headers.get(b"content-length")
         if length:
             try:

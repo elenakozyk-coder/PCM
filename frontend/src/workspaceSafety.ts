@@ -101,48 +101,90 @@ export async function unlockWorkspace(
 export async function resendSecurity(id: string) {
   return parseSafety(await request(safetyPath(id, "notify"), json("POST")));
 }
+function sessionSafetyState(
+  workspace?: Workspace,
+  user?: User,
+): SafetyState | null {
+  if (!workspace?.security_locked_at) return null;
+  return {
+    locked: true,
+    incident_id: workspace.security_incident_id || null,
+    locked_at: workspace.security_locked_at,
+    message: "Suspicious activity detected. Awaiting Boss's confirmation.",
+    can_unlock: isWorkspaceOwner(workspace) && !user?.is_guest,
+    totp_enabled: false,
+    password_confirmation_available: false,
+    recovery_codes_remaining: 0,
+    telegram_chat_id: "",
+    email_configured: false,
+    telegram_configured: false,
+    notifications: [],
+  };
+}
 export function useWorkspaceSafety(workspace?: Workspace, user?: User) {
-  const [state, setState] = useState<SafetyState | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    workspaceId: string | null;
+    state: SafetyState | null;
+  }>(() => ({
+    workspaceId: workspace?.id ?? null,
+    state: sessionSafetyState(workspace, user),
+  }));
+  const [checkedWorkspaceId, setCheckedWorkspaceId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const state =
+    snapshot.workspaceId === workspace?.id
+      ? snapshot.state
+      : sessionSafetyState(workspace, user);
+  const ready = !!workspace && checkedWorkspaceId === workspace.id;
+  const setState = useCallback(
+    (next: SafetyState | null) => {
+      setSnapshot({ workspaceId: workspace?.id ?? null, state: next });
+    },
+    [workspace?.id],
+  );
   const refresh = useCallback(async () => {
     if (!workspace) return;
-    const result = await backgroundStatus(workspace.id);
-    setState(result);
-    return result;
+    try {
+      const result = await backgroundStatus(workspace.id);
+      setSnapshot({ workspaceId: workspace.id, state: result });
+      setCheckedWorkspaceId(workspace.id);
+      setError("");
+      return result;
+    } catch (cause) {
+      setError((cause as Error).message || "Не вдалося перевірити захист простору");
+      throw cause;
+    }
   }, [workspace?.id]);
   useEffect(() => {
     if (!workspace || !user) {
-      setState(null);
+      setSnapshot({ workspaceId: null, state: null });
+      setCheckedWorkspaceId(null);
+      setError("");
       return;
     }
     const controller = new AbortController();
-    setState(
-      workspace.security_locked_at
-        ? {
-            locked: true,
-            incident_id: workspace.security_incident_id || null,
-            locked_at: workspace.security_locked_at,
-            message:
-              "Suspicious activity detected. Awaiting Boss's confirmation.",
-            can_unlock: isWorkspaceOwner(workspace) && !user.is_guest,
-            totp_enabled: false,
-            password_confirmation_available: false,
-            recovery_codes_remaining: 0,
-            telegram_chat_id: "",
-            email_configured: false,
-            telegram_configured: false,
-            notifications: [],
-          }
-        : null,
-    );
+    setSnapshot({
+      workspaceId: workspace.id,
+      state: sessionSafetyState(workspace, user),
+    });
+    setCheckedWorkspaceId(null);
+    setError("");
+    let statusVerified = false;
     let checking = false;
     const check = async () => {
       if (checking || controller.signal.aborted || document.hidden) return;
       checking = true;
       try {
         const next = await backgroundStatus(workspace.id, controller.signal);
-        if (!controller.signal.aborted) setState(next);
-      } catch {
-        /* Keep the last known state. */
+        if (!controller.signal.aborted) {
+          setSnapshot({ workspaceId: workspace.id, state: next });
+          setCheckedWorkspaceId(workspace.id);
+          setError("");
+          statusVerified = true;
+        }
+      } catch (cause) {
+        if (!controller.signal.aborted && !statusVerified)
+          setError((cause as Error).message || "Не вдалося перевірити захист простору");
       } finally {
         checking = false;
       }
@@ -152,22 +194,31 @@ export function useWorkspaceSafety(workspace?: Workspace, user?: User) {
         event as CustomEvent<{ workspace_id?: string; incident_id?: string }>
       ).detail;
       if (data?.workspace_id !== workspace.id) return;
-      setState((previous) => ({
-        ...(previous || {
-          can_unlock: isWorkspaceOwner(workspace) && !user.is_guest,
-          totp_enabled: false,
-          password_confirmation_available: false,
-          recovery_codes_remaining: 0,
-          telegram_chat_id: "",
-          email_configured: false,
-          telegram_configured: false,
-          notifications: [],
-        }),
-        locked: true,
-        locked_at: new Date().toISOString(),
-        incident_id: data.incident_id || null,
-        message: "Suspicious activity detected. Awaiting Boss's confirmation.",
-      }));
+      setSnapshot((previous) => {
+        const previousState =
+          previous.workspaceId === workspace.id
+            ? previous.state
+            : sessionSafetyState(workspace, user);
+        return {
+          workspaceId: workspace.id,
+          state: {
+            ...(previousState || {
+              can_unlock: isWorkspaceOwner(workspace) && !user.is_guest,
+              totp_enabled: false,
+              password_confirmation_available: false,
+              recovery_codes_remaining: 0,
+              telegram_chat_id: "",
+              email_configured: false,
+              telegram_configured: false,
+              notifications: [],
+            }),
+            locked: true,
+            locked_at: new Date().toISOString(),
+            incident_id: data.incident_id || null,
+            message: "Suspicious activity detected. Awaiting Boss's confirmation.",
+          },
+        };
+      });
       void check();
     };
     void check();
@@ -183,6 +234,6 @@ export function useWorkspaceSafety(workspace?: Workspace, user?: User) {
       document.removeEventListener("visibilitychange", check);
     };
   }, [workspace?.id, user?.id]);
-  return { state, setState, refresh };
+  return { state, setState, refresh, ready, error };
 }
 import { isWorkspaceOwner } from "./permissions";

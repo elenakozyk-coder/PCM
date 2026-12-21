@@ -1,7 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, KeyRound, UserRound } from "lucide-react";
 import { json, request } from "./api";
 import { Spinner } from "./components";
+import { StarMascot } from "./Mascot";
+import { useHashQueryParam } from "./hashQuery";
+import { PCM_STORAGE_KEYS, unlockBeta } from "./storageKeys";
 
 type BetaStatus = {
   release_name: string;
@@ -11,11 +14,13 @@ type BetaStatus = {
   launched_at: string | null;
 };
 
-export function BetaGate({ onUnlock }: { onUnlock: () => void }) {
+export function BetaGate({ onUnlock, onExistingAccount }: { onUnlock: () => void; onExistingAccount: () => void }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [requestOpen, setRequestOpen] = useState(false);
+  const invited = useHashQueryParam("invite");
+  const submittedInvite = useRef<string | null>(null);
   const [status, setStatus] = useState<BetaStatus>({
     release_name: "PCM Early Access",
     max_seats: 7,
@@ -25,37 +30,50 @@ export function BetaGate({ onUnlock }: { onUnlock: () => void }) {
   });
 
   useEffect(() => {
+    const currentHash = window.location.hash;
+    if (
+      currentHash &&
+      currentHash !== "#" &&
+      currentHash !== "#/" &&
+      !currentHash.includes("invite=") &&
+      !sessionStorage.getItem(PCM_STORAGE_KEYS.PENDING_DEEP_LINK)
+    ) {
+      sessionStorage.setItem(PCM_STORAGE_KEYS.PENDING_DEEP_LINK, currentHash);
+    }
+  }, []);
+
+  useEffect(() => {
     let active = true;
     request<BetaStatus>("/beta/status")
       .then((next) => {
         if (active) setStatus(next);
       })
       .catch(() => undefined);
-    const invited = new URLSearchParams(window.location.search).get("invite");
-    if (invited) {
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (invited && submittedInvite.current !== invited) {
+      submittedInvite.current = invited;
       const normalized = invited.trim().toUpperCase();
       setCode(normalized);
       setBusy(true);
       setError("");
       request("/beta/verify-code", json("POST", { code: normalized }))
         .then(() => {
-          if (!active) return;
-          sessionStorage.setItem("pcm_beta_unlocked", "true");
-          sessionStorage.setItem("pcm_beta_invite_code", normalized);
-          sessionStorage.setItem("pcm_active_invite_code", normalized);
+          unlockBeta(normalized);
           onUnlock();
         })
         .catch((cause) => {
-          if (active) setError((cause as Error).message || "Невірний або неактивний інвайт-код");
+          setError("Невірний код доступу");
         })
         .finally(() => {
-          if (active) setBusy(false);
+          setBusy(false);
         });
     }
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [invited, onUnlock]);
 
   async function verify(event: FormEvent) {
     event.preventDefault();
@@ -64,12 +82,10 @@ export function BetaGate({ onUnlock }: { onUnlock: () => void }) {
     try {
       await request("/beta/verify-code", json("POST", { code: code.trim() }));
       const normalized = code.trim().toUpperCase();
-      sessionStorage.setItem("pcm_beta_unlocked", "true");
-      sessionStorage.setItem("pcm_beta_invite_code", normalized);
-      sessionStorage.setItem("pcm_active_invite_code", normalized);
+      unlockBeta(normalized);
       onUnlock();
     } catch (cause) {
-      setError((cause as Error).message || "Невірний або неактивний інвайт-код");
+      setError("Невірний код доступу");
     } finally {
       setBusy(false);
     }
@@ -77,23 +93,11 @@ export function BetaGate({ onUnlock }: { onUnlock: () => void }) {
 
   return (
     <main className="relative min-h-screen overflow-hidden bg-slate-950 text-white">
-      <video
-        className="absolute inset-0 h-full w-full object-cover"
-        src="/assets/pcm-beta-bg.mp4"
-        autoPlay
-        muted
-        loop
-        playsInline
-        aria-hidden="true"
-      />
-      <div className="absolute inset-0" style={{ background: "rgba(15, 23, 42, 0.78)", backdropFilter: "blur(4px)" }} />
       <section className="relative z-10 mx-auto grid min-h-screen max-w-6xl items-center gap-10 px-6 py-10 lg:grid-cols-2">
         <div className="max-w-xl">
           <div className="mb-6 flex items-center gap-3 text-xl font-bold">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-cyan-400 text-slate-950">
-              PCM
-            </span>
-            <span>PCM beta</span>
+            <StarMascot className="h-12 w-12 text-cyan-300" />
+            <span>Закрита бета-версія PCM</span>
           </div>
           <h1 className="text-3xl font-semibold leading-tight sm:text-4xl">
             Вітаю! Дякую за підтримку мене та мого проєкту PCM.
@@ -147,9 +151,9 @@ export function BetaGate({ onUnlock }: { onUnlock: () => void }) {
               <button type="submit" className="btn-primary w-full justify-center py-3" disabled={busy}>
                 {busy ? <Spinner /> : <KeyRound size={18} />} Увійти в PCM Early Access
               </button>
-              <a href="#/login" className="btn-secondary w-full justify-center py-3">
+              <button type="button" onClick={onExistingAccount} className="btn-secondary w-full justify-center py-3">
                 <UserRound size={18} /> У мене вже є акаунт — Увійти
-              </a>
+              </button>
               <button type="button" className="w-full text-sm text-cyan-300 underline" onClick={() => setRequestOpen(true)}>
                 Запросити інвайт-код
               </button>

@@ -3,16 +3,15 @@ from __future__ import annotations
 from typing import Literal
 from pathlib import Path
 from datetime import UTC, datetime
-import httpx
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import PROJECT_ROOT, settings
 from app.database.session import get_db
 from app.models.saas import Card, Connection, User, Workspace
-from app.schemas.saas import CardEdit, CardInput, ConnectionInput, Context, Selection
+from app.schemas.saas import CardCreate, CardEdit, CardInput, CatalogRecovery, ConnectionInput, Context, DemoCatalogInput, Selection, StockCardEdit
 from app.services.category_validation import validate_product_against_schema
 from app.services.saas_core import card_data, lock_workspace, log_card, new_workspace, reserve_cards, selected_cards
 from app.services.security import cipher, current_user, fail, ready_workspace, require_account, require_owner, workspace_access
@@ -20,7 +19,7 @@ from app.schemas.prom import PromTokenInput
 from app.schemas.integration_credentials import IntegrationCredentialInput, OpenRouterConfigInput
 from app.schemas.review import ReviewSelection
 from app.services import prom_credentials
-from app.services.rbac import write_workspace, review_workspace, trash_workspace
+from app.services.rbac import create_workspace_product, write_workspace, review_workspace, trash_workspace, require_permission, role_for
 from app.services.trash import move_to_trash
 
 router = APIRouter(prefix="/api/v1", tags=["Workspaces and products"])
@@ -46,7 +45,12 @@ def create_workspace(payload: Context, user: User = Depends(current_user), db: S
 
 
 @router.get("/workspaces/{workspace_id}/products")
-def list_cards(q: str = "", offset: int = 0, limit: int = 100, source: str = "", category: str = "", workspace: Workspace = Depends(ready_workspace), db: Session = Depends(get_db)):
+def list_cards(q: str = "", offset: int = 0, limit: int = 100, source: str = "", category: str = "",
+               workspace: Workspace = Depends(ready_workspace), db: Session = Depends(get_db),
+               search_fields: Literal["catalog", "command"] = "catalog",
+               status: Literal["", "active", "draft", "archived"] = "",
+               sort: Literal["", "title", "sku", "category", "status", "price", "cost_price", "stock", "margin"] = "",
+               direction: Literal["asc", "desc"] = "asc"):
     from app.services.catalog_view import ORIGINS, catalog_summary, origin_expression
     if offset < 0 or not 1 <= limit <= 200 or len(q) > 200 or len(category) > 150 or (source and source not in ORIGINS):
         fail(422, "Некоректні параметри сторінки")
@@ -56,17 +60,50 @@ def list_cards(q: str = "", offset: int = 0, limit: int = 100, source: str = "",
         query = query.where(origin == source)
     if category:
         query = query.where(Card.category == category)
-    if q:
+    active = ("confirmed", "synced", "active", "approved", "published")
+    if status == "active":
+        query = query.where(Card.status.in_(active))
+    elif status == "draft":
+        query = query.where(Card.status.not_in((*active, "archived")))
+    elif status == "archived":
+        query = query.where(Card.status == "archived")
+    unicode_search = q and not q.isascii() and db.get_bind().dialect.name == "sqlite"
+    fields = [Card.title, Card.sku]
+    if search_fields == "command":
+        fields += [Card.category, Card.attributes["brand"].as_string(), Card.attributes["Бренд"].as_string()]
+    if q and not unicode_search:
         escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        query = query.where(Card.title.ilike(f"%{escaped}%", escape="\\") | Card.sku.ilike(f"%{escaped}%", escape="\\"))
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
-    cards = db.execute(query.order_by(Card.created_at.desc(), Card.id).offset(offset).limit(limit))
+        query = query.where(or_(*(field.ilike(f"%{escaped}%", escape="\\") for field in fields)))
+    column = {
+        "price": Card.price, "cost_price": Card.cost_price, "stock": Card.stock,
+        "margin": case((Card.price > 0, (Card.price - Card.cost_price) * 100.0 / func.nullif(Card.price, 0)), else_=None),
+        "title": func.lower(Card.title), "sku": func.lower(Card.sku),
+        "category": func.lower(Card.category), "status": func.lower(Card.status),
+    }.get(sort)
+    order = Card.created_at.desc() if column is None else (column.asc() if direction == "asc" else column.desc()).nulls_last()
+    query = query.order_by(order, Card.id)
+    if unicode_search:
+        term = q.casefold()
+        matches = [row[0] for row in db.execute(query.with_only_columns(Card.id, *fields))
+                   if any(term in str(value or "").casefold() for value in row[1:])]
+        total = len(matches)
+        cards = db.execute(query.where(Card.id.in_(matches[offset:offset + limit])))
+    else:
+        total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+        cards = db.execute(query.offset(offset).limit(limit))
     return {"items": [{**card_data(card), "origin": value} for card, value in cards], "total": total,
             "summary": catalog_summary(db, workspace.id)}
 
 
 @router.post("/workspaces/{workspace_id}/products")
-def create_card(payload: CardInput, workspace: Workspace = Depends(write_workspace), user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_card(payload: CardCreate, workspace: Workspace = Depends(create_workspace_product), user: User = Depends(current_user), db: Session = Depends(get_db)):
+    lock_workspace(db, workspace)
+    if payload.client_id:
+        existing = db.scalar(select(Card).where(Card.id == payload.client_id, Card.workspace_id == workspace.id).execution_options(include_deleted=True))
+        if existing:
+            if existing.deleted_at is not None or existing.sku != payload.sku:
+                fail(409, "Цей запит на створення товару вже використано")
+            return card_data(existing)
     if payload.category:
         validation = validate_product_against_schema(db, workspace.id, payload.category, payload.model_dump())
         if not validation["valid"]:
@@ -76,7 +113,7 @@ def create_card(payload: CardInput, workspace: Workspace = Depends(write_workspa
     reserve_cards(db, workspace, user)
     if db.scalar(select(Card.id).where(Card.workspace_id == workspace.id, Card.sku == payload.sku).execution_options(include_deleted=True)):
         fail(409, "SKU вже є в каталозі або кошику. Відновіть товар із кошика або змініть SKU")
-    card = Card(workspace_id=workspace.id, **payload.model_dump())
+    card = Card(workspace_id=workspace.id, id=payload.client_id, **payload.model_dump(exclude={"client_id"}))
     db.add(card)
     db.flush()
     from app.services.product_assets import bind_assets
@@ -90,7 +127,20 @@ def create_card(payload: CardInput, workspace: Workspace = Depends(write_workspa
 def edit_card(card_id: str, payload: CardEdit, workspace: Workspace = Depends(write_workspace), user: User = Depends(current_user), db: Session = Depends(get_db)):
     lock_workspace(db, workspace)
     card = selected_cards(db, workspace.id, [card_id])[0]
-    values = payload.model_dump(exclude={"version", "remove_original_image"}, exclude_unset=True)
+    if payload.client_mutation_id and payload.client_mutation_id == card.last_catalog_mutation:
+        return card_data(card)
+    values = payload.model_dump(exclude={"version", "remove_original_image", "client_mutation_id"}, exclude_unset=True)
+    if role_for(db, workspace, user) == "content_editor":
+        editable = {"title", "description", "short_summary", "category", "attributes", "translations",
+                    "image_urls", "image_metadata", "seo_tags", "marketplace_overrides"}
+        if any(key not in editable and value != getattr(card, key) for key, value in values.items()):
+            fail(403, "Редактор контенту може змінювати лише вміст картки")
+        if "marketplace_overrides" in values:
+            old = card.marketplace_overrides or {}
+            new = values["marketplace_overrides"]
+            if any(old.get(channel, {}).get(field) != new.get(channel, {}).get(field)
+                   for channel in old.keys() | new.keys() for field in ("customPrice", "categoryCode")):
+                fail(403, "Редактор контенту не може змінювати ціну або код категорії каналу")
     
     # Validate against category schema if category is being changed or attributes are updated
     category = values.get("category", card.category)
@@ -112,12 +162,66 @@ def edit_card(card_id: str, payload: CardEdit, workspace: Workspace = Depends(wr
     for key, value in values.items():
         setattr(card, key, value)
     card.version += 1
+    card.last_catalog_mutation = payload.client_mutation_id
     card.status = "draft"
     db.flush()
     log_card(db, card, "catalog", "success", "Зміни збережено")
     db.commit()
     return card_data(card)
 
+
+@router.patch("/workspaces/{workspace_id}/products/{card_id}/stock")
+def update_stock(card_id: str, payload: StockCardEdit, workspace: Workspace = Depends(ready_workspace),
+                 user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_permission(db, workspace, user, "products:stock")
+    lock_workspace(db, workspace)
+    card = selected_cards(db, workspace.id, [card_id])[0]
+    if card.version != payload.version:
+        fail(409, "Картку вже змінено. Оновіть каталог")
+    card.stock = payload.stock
+    card.version += 1
+    log_card(db, card, "catalog", "success", "Залишок товару оновлено")
+    db.commit()
+    return card_data(card)
+
+
+@router.post("/workspaces/{workspace_id}/products/catalog/recover")
+def recover_catalog(payload: CatalogRecovery, workspace: Workspace = Depends(create_workspace_product),
+                    user: User = Depends(current_user), db: Session = Depends(get_db)):
+    from app.models.enterprise import AuditLog
+    lock_workspace(db, workspace)
+    any_card = db.scalar(select(Card.id).where(Card.workspace_id == workspace.id).limit(1).execution_options(include_deleted=True))
+    prior_removal = db.scalar(select(AuditLog.id).where(AuditLog.workspace_id == workspace.id, or_(
+        AuditLog.action == "catalog_reset",
+        (AuditLog.action.in_(["trash", "purge"])) & (AuditLog.entity_id.in_([item.id for item in payload.cards])),
+    )).limit(1))
+    if any_card or prior_removal:
+        return {"restored": False, "items": []}
+    return {"restored": True, "items": add_catalog_cards(db, workspace, user, payload.cards, "Товар відновлено з локальної копії")}
+
+
+@router.post("/workspaces/{workspace_id}/products/catalog/demo")
+def add_demo_catalog(payload: DemoCatalogInput, workspace: Workspace = Depends(create_workspace_product),
+                     user: User = Depends(current_user), db: Session = Depends(get_db)):
+    lock_workspace(db, workspace)
+    if workspace.product_count or db.scalar(select(Card.id).where(Card.workspace_id == workspace.id).limit(1)):
+        fail(409, "Демо-товари можна завантажити в порожній каталог")
+    return {"items": add_catalog_cards(db, workspace, user, payload.cards, "Додано демонстраційний товар")}
+
+
+def add_catalog_cards(db, workspace, user, payload, message):
+    from app.services.product_assets import bind_assets
+    reserve_cards(db, workspace, user, len(payload))
+    cards = []
+    for item in payload:
+        card = Card(workspace_id=workspace.id, **item.model_dump())
+        db.add(card)
+        db.flush()
+        bind_assets(db, workspace, card, item.image_urls, user)
+        log_card(db, card, "catalog", "success", message)
+        cards.append(card)
+    db.commit()
+    return [card_data(card) for card in cards]
 
 @router.post("/workspaces/{workspace_id}/products/confirm")
 def confirm_cards(payload: Selection, workspace: Workspace = Depends(review_workspace), db: Session = Depends(get_db)):
@@ -165,8 +269,11 @@ def reset_workspace_data(workspace: Workspace = Depends(ready_workspace), user: 
     db.execute(update(Card).where(Card.workspace_id == workspace.id, Card.deleted_at.is_(None)).values(
         deleted_at=now,
         deleted_by=user.id,
-    ))
+        version=Card.version + 1,
+    ).execution_options(workspace_expiry=True))
     workspace.product_count = 0
+    from app.services.product_lifecycle import record_audit
+    record_audit(db, workspace.id, "catalog", workspace.id, "catalog_reset", {})
     db.commit()
     return {"status": "reset", "product_count": 0}
 
@@ -188,7 +295,7 @@ def _openrouter_status(db: Session, workspace: Workspace, user: User) -> dict:
     )
     return {
         "configured": has_workspace_key,
-        "verified": bool(row_config.get("verified")) if has_workspace_key else False,
+        "verified": bool(row_config.get("inference_verified")) if has_workspace_key else False,
         "source": "workspace" if has_workspace_key else "server" if has_server_key else "none",
         "model": selected_model,
         "default_model": settings.openrouter_model,
@@ -287,7 +394,10 @@ def save_openrouter_integration(
     if payload.token is not None:
         connection.secret = cipher().encrypt(payload.token.get_secret_value().encode()).decode()
         existing_config["verified"] = False
+        existing_config["inference_verified"] = False
     if payload.model is not None:
+        if existing_config.get("model") != payload.model:
+            existing_config.update(verified=False, inference_verified=False)
         existing_config["model"] = payload.model
     connection.config = existing_config
     db.commit()
@@ -316,6 +426,7 @@ def delete_openrouter_integration(
 @router.post("/workspaces/{workspace_id}/integrations/openrouter/test")
 async def test_openrouter(workspace: Workspace = Depends(ready_workspace), user: User = Depends(current_user), db: Session = Depends(get_db)):
     from app.services.ai import openrouter, workspace_provider
+    from app.services.ai.openrouter_transport import call_openrouter, choice_text
     from app.services.security import rate_limit
     require_account(user)
     require_owner(db, workspace, user)
@@ -325,38 +436,30 @@ async def test_openrouter(workspace: Workspace = Depends(ready_workspace), user:
     with workspace_provider.use(config):
         openrouter.ensure_provider()
         token = openrouter.api_key()
-        try:
-            async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
-                response = await client.get("https://openrouter.ai/api/v1/key", headers={"Authorization": "Bearer " + token})
-            if response.status_code == 429:
-                fail(429, "OpenRouter: забагато перевірок. Спробуйте пізніше")
-            if response.status_code != 200 or not isinstance(response.json().get("data"), dict):
-                row = db.scalar(
-                    select(Connection).where(
-                        Connection.workspace_id == workspace.id,
-                        Connection.destination == "api_router",
-                    )
-                )
-                if row and row.secret:
-                    row_config = dict(row.config) if isinstance(row.config, dict) else {}
-                    row_config["verified"] = False
-                    row.config = row_config
-                    db.commit()
-                fail(502, "OpenRouter не підтвердив ключ. Перевірте налаштування доступу")
-        except (httpx.RequestError, ValueError, AttributeError):
-            fail(502, "Не вдалося перевірити OpenRouter")
+        model = openrouter.model()
+        status, _ = await call_openrouter(token)
+        output = {}
+        if status == 200:
+            status, output = await call_openrouter(token, {
+                "model": model, "max_tokens": 20, "temperature": 0,
+                "messages": [{"role": "user", "content": "Відповідай одним словом українською: Готово"}],
+            })
+    verified = status == 200 and bool(choice_text(output))
     row = db.scalar(
         select(Connection).where(
             Connection.workspace_id == workspace.id,
             Connection.destination == "api_router",
         )
     )
-    if row and row.secret:
+    if row and row.secret and config.get("workspace_key") and cipher().decrypt(row.secret.encode()).decode() == token:
         row_config = dict(row.config) if isinstance(row.config, dict) else {}
-        row_config["verified"] = True
-        row.config = row_config
-        db.commit()
-    return {"verified": True, "inference_verified": False, "message": "OpenRouter підтвердив ключ. Розпізнавання фото перевіряється під час генерації"}
+        if (row_config.get("model") or settings.openrouter_model) == model:
+            row_config.update(verified=verified, inference_verified=verified)
+            row.config = row_config
+            db.commit()
+    if not verified:
+        fail(429 if status == 429 else 502, "OpenRouter не підтвердив генерацію. Перевірте ключ, баланс і модель")
+    return {"verified": True, "inference_verified": True, "message": "OpenRouter підтвердив з’єднання та генерацію"}
 
 
 @router.get("/workspaces/{workspace_id}/products/{card_id}/image")

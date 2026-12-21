@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 
 export function passwordError(value: string): string | null {
@@ -21,12 +21,13 @@ export function PasswordField({
   autoComplete: "current-password" | "new-password";
 }) {
   const [visible, setVisible] = useState(false);
+  const id = useId();
   return (
-    <div>
-      <label className="field-label">
-        {label}
+    <div className="field-label">
+      <label htmlFor={id}>{label}</label>
         <span className="relative block mt-2">
           <input
+            id={id}
             className="input pr-12 w-full"
             type={visible ? "text" : "password"}
             required
@@ -46,7 +47,6 @@ export function PasswordField({
             {visible ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
         </span>
-      </label>
     </div>
   );
 }

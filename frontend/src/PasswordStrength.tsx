@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import zxcvbn from "zxcvbn";
 
-const labels = ["Дуже слабкий", "Слабкий", "Середній", "Сильний", "Дуже сильний"] as const;
+const labels = ["Слабкий", "Низька стійкість", "Середній", "Сильний", "Надійний"] as const;
 const colors = ["#ef4444", "#f97316", "#eab308", "#84cc16", "#22c55e"] as const;
 
 export function PasswordStrength({ password }: { password: string }) {

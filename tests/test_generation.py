@@ -238,7 +238,7 @@ def test_authenticated_product_mapping_matches_card_input_contract(environment):
     assert created.json()["status"] == "draft"
 
 
-def test_photo_generation_can_use_openrouter_strict_vision(monkeypatch):
+def test_photo_generation_can_use_openrouter_prompt_schema(monkeypatch):
     product = {
         "title": "Біла футболка",
         "description": "М'яка футболка для щоденного образу.\n\nПоєднуйте її з джинсами та кедами.",
@@ -258,7 +258,8 @@ def test_photo_generation_can_use_openrouter_strict_vision(monkeypatch):
     assert result.title == product["title"]
     payload = request.call_args.args[0]
     assert payload["model"] == "openrouter/free"
-    assert payload["response_format"]["json_schema"]["strict"] is True
+    assert "response_format" not in payload
+    assert "Схема JSON:" in payload["messages"][0]["content"]
     assert payload["messages"][1]["content"][1]["image_url"]["url"].endswith(
         base64.b64encode(b"normalized-jpeg").decode("ascii")
     )
@@ -272,32 +273,6 @@ def test_auto_image_provider_does_not_fall_back_when_openrouter_is_selected(monk
 
     assert selected_product_generation_provider() == "openrouter"
     assert product_generation_is_configured() is False
-
-
-def test_photo_generation_can_use_openrouter_strict_vision(monkeypatch):
-    product = {
-        "title": "Біла футболка",
-        "description": "М'яка футболка для щоденного образу.\n\nПоєднуйте її з джинсами та кедами.",
-        "category_suggestion": "Футболки",
-        "attributes": {"color": "Білий", "material": "Ймовірно: бавовна", "style": "Кежуал"},
-    }
-    completion = {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"product": product}, ensure_ascii=False)}}]}
-    request = AsyncMock(return_value=completion)
-    monkeypatch.setattr(settings, "ai_product_generation_provider", "openrouter")
-    monkeypatch.setattr(settings, "openrouter_api_key", SecretStr("test-openrouter-key"))
-    monkeypatch.setattr(settings, "openrouter_model", "openrouter/free")
-    monkeypatch.setattr(settings, "ai_free_only", True)
-    monkeypatch.setattr("app.services.ai.openrouter.request_openrouter", request)
-
-    result = asyncio.run(generate_selected_product(b"normalized-jpeg"))
-
-    assert result.title == product["title"]
-    payload = request.call_args.args[0]
-    assert payload["model"] == "openrouter/free"
-    assert payload["response_format"]["json_schema"]["strict"] is True
-    assert payload["messages"][1]["content"][1]["image_url"]["url"].endswith(
-        base64.b64encode(b"normalized-jpeg").decode("ascii")
-    )
 
 
 @pytest.mark.parametrize("changes", [{"title": "x" * 61}, {"title": "\x00"}, {"description": "Один абзац"}, {"price": "-1"}, {"price": "NaN"}, {"price": "5.001"}, {"price": True}, {"barcode": "invented"}, {"sku": "forged"}, {"image_urls": ["https://example.com/x.jpg"]}, {"weight_kg": "1"}, {"attributes": {"material": 42}}])

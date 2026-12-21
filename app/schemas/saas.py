@@ -15,6 +15,22 @@ class Context(Input):
     workspace_name: str = Field(default="Мій робочий простір", min_length=2, max_length=100)
 
 
+class GoogleStart(Context):
+    mode: Literal["login", "register"] = "register"
+    invite_code: str | None = Field(default=None, max_length=32)
+    accepted_terms: Literal[True] = True
+
+    @field_validator("workspace_name")
+    @classmethod
+    def clean_workspace_name(cls, value):
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Назва простору містить некоректні символи")
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("Вкажіть щонайменше два символи")
+        return value
+
+
 class EmailStart(Context):
     email: EmailStr
 
@@ -68,10 +84,32 @@ class CardInput(Input, ProductDocuments):
         return self
 
 
+class CardCreate(CardInput):
+    client_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+
+
 class CardEdit(CardInput):
     version: int = Field(ge=1)
     remove_original_image: bool = Field(default=False, strict=True)
+    client_mutation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
 
+
+class StockCardEdit(Input):
+    version: int = Field(ge=1)
+    stock: int = Field(ge=0, le=1_000_000_000, strict=True)
+
+
+class RecoveredCard(CardInput):
+    id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    status: Literal["draft", "confirmed", "archived"] = "draft"
+
+
+class CatalogRecovery(Input):
+    cards: list[RecoveredCard] = Field(min_length=1, max_length=5000)
+
+
+class DemoCatalogInput(Input):
+    cards: list[CardInput] = Field(min_length=5, max_length=5)
 
 class Selection(Input):
     card_ids: list[str] = Field(min_length=1, max_length=500)

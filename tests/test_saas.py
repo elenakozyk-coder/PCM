@@ -379,7 +379,7 @@ def test_google_oauth_state_pkce_nonce_and_verified_identity(environment, monkey
     query = parse_qs(urlparse(response.json()["url"]).query)
     assert query["code_challenge_method"] == ["S256"]
     nonce = query["nonce"][0]
-    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda token, request, audience: {"nonce":nonce,"email_verified":True,"sub":"google-subject","email":"person@gmail.com","name":"Google owner"})
+    monkeypatch.setattr("google.oauth2.id_token.verify_oauth2_token", lambda token, request, audience, **kwargs: {"nonce":nonce,"email_verified":True,"sub":"google-subject","email":"person@gmail.com","name":"Google owner"})
     original = httpx.AsyncClient
     monkeypatch.setattr("app.routers.auth.httpx.AsyncClient", lambda **kwargs: original(transport=httpx.MockTransport(lambda req: httpx.Response(200,json={"id_token":"verified-test-token"}))))
     callback = client.get("/api/v1/auth/google/callback",params={"state":query["state"][0],"code":"one-time-code"})

@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import { json, request, workspacePath, getAddons, toggleAddon } from "./api";
 import { Modal, Spinner } from "./components";
 import { PaymentCenter } from "./PaymentCenter";
+import { isWorkspaceOwner } from "./permissions";
 import type {
   Plan,
   PlanName,
@@ -83,18 +84,21 @@ export function Billing({
   const notify = useRef(onChange);
   notify.current = onChange;
   const scope = workspacePath(workspace.id, "/subscription");
+  const isOwner = isWorkspaceOwner(workspace);
 
   const load = useCallback(async () => {
     const id = ++sequence.current;
     setLoading(true);
     setError("");
     try {
-      const [catalogue, addonCatalogue, current, changes] = await Promise.all([
+      const [catalogue, current, changes] = await Promise.all([
         request<Record<PlanName, Plan>>("/plans"),
-        getAddons(workspace.id),
         request<Subscription>(scope),
         request<SubscriptionEvent[]>(scope + "/history"),
       ]);
+      const addonCatalogue = user.is_guest || !isOwner
+        ? { addons: [] }
+        : await getAddons(workspace.id);
       if (id !== sequence.current) return;
       setPlans(catalogue);
       setAddons(addonCatalogue.addons.reduce((acc, a) => ({ ...acc, [a.id]: a }), {} as Record<AddonId, Addon>));
@@ -114,7 +118,7 @@ export function Billing({
     } finally {
       if (id === sequence.current) setLoading(false);
     }
-  }, [scope]);
+  }, [isOwner, scope, user.is_guest, workspace.id]);
   useEffect(() => {
     void load();
     return () => {
@@ -429,13 +433,14 @@ export function Billing({
           <section className="mt-8" aria-label="Аддони">
             <h2 className="section-kicker mb-4">ДОДАТКОВІ МОЖЛИВОСТІ</h2>
             <div className="grid sm:grid-cols-2 gap-5">
-              {(Object.entries(addons) as [AddonId, Addon][]).map(([id, addon]) => {
+              {(Object.entries(addons) as [AddonId, Addon][])
+                .filter(([, addon]) => addon.id !== "TTN")
+                .map(([id, addon]) => {
                 const enabled = addonState[id] ?? false;
                 return (
                   <article key={id} className="plan-card flex flex-col addon-card">
                     <div className="flex justify-between items-center gap-2 mt-2 h-6">
                       <h2 className="section-kicker">{addon.label}</h2>
-                      {addon.id === "TTN" && <span className="status status-amber">У розробці · Скоро</span>}
                     </div>
                     <div className="flex items-end gap-2 mt-5">
                       <span className="text-4xl font-semibold tracking-tight">
